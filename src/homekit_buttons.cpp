@@ -12,6 +12,9 @@ struct RfProgrammableButton : Service::StatelessProgrammableSwitch {
 
     RfProgrammableButton(size_t index, const char *name) {
         switch_event = new Characteristic::ProgrammableSwitchEvent();
+        if constexpr (!firefly::homekit_extended_presses) {
+            switch_event->setValidValues(1, 0);  // Advertise SINGLE only to HomeKit.
+        }
         new Characteristic::ServiceLabelIndex(index + 1);
         new Characteristic::Name(name);
     }

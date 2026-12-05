@@ -1,5 +1,14 @@
 # Keypad icons
 
+## Panel photographs and mockups
+
+`kitchen-keypad-original.png` and `sofa-keypad-original.png` are PNG exports of the
+user's original IMG_1145.HEIC and IMG_1144.HEIC photographs, respectively, scaled
+to a 1450-pixel longest edge. The corresponding `*-keypad-latest-mockup.png`
+files show proposed label updates, not installed replacement labels. The root
+[README](../README.md) presents the original photos beside these mockups and
+explains how to customize the project for another RV.
+
 ## Text and icon labels
 
 Black-on-white PNG counterparts are `label-*-black-on-white.png`. They preserve

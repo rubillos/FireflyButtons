@@ -2,6 +2,7 @@
 
 #include "firefly_packet.h"
 #include "homekit_button_map.h"
+#include "homekit_config.h"
 
 namespace firefly {
 
@@ -31,6 +32,15 @@ public:
                 uint32_t now_ms, Emit emit) {
         tick(now_ms, emit);
         last_seen_ms = now_ms;
+        if constexpr (!homekit_extended_presses) {
+            if (pressed || held) {
+                if (!down) emit(SwitchEvent::single_press);
+                down = true;
+            } else {
+                down = false;
+            }
+            return;
+        }
         if (pressed || held) {
             if (!down) {
                 down = true;

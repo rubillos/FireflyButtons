@@ -166,7 +166,7 @@ void startReceiver() {
     if (radio_ready) {
         Serial.printf("CC1101 version=0x%02X ready at %.6f MHz, 2-FSK, 39.871 kbit/s.\n",
                       receiver.version(), FIREFLY_FREQUENCY_HZ / 1000000.0);
-        Serial.println("Listening for kitchen and sofa packets; repeated events are suppressed.");
+        Serial.println("Listening for packets; repeated events are suppressed.");
     } else {
         Serial.println("CC1101 initialization failed. Check 3.3 V, ground, SPI wiring and module crystal. Retrying.");
     }

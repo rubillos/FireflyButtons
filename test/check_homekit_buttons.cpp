@@ -29,6 +29,27 @@ struct Fixture {
     }
 };
 
+void checkImmediatePress() {
+    Fixture fixture;
+    fixture.packet(0xEAF958, 2, 0, 0, 0, 100);
+    if constexpr (firefly::homekit_extended_presses) {
+        assert(fixture.events.empty());
+        fixture.packet(0xEAF958, 0, 0, 2, 0, 200);
+        fixture.tick(549);
+        assert(fixture.events.empty());
+        fixture.tick(550);
+    } else {
+        assert((fixture.events == Events{{1, firefly::SwitchEvent::single_press}}));
+        for (uint32_t timestamp = 150; timestamp < 1500; timestamp += 50) {
+            fixture.packet(0xEAF958, 2, 2, 0, 0, timestamp);
+        }
+        fixture.packet(0xEAF958, 0, 0, 0, 2, 1500);
+        fixture.packet(0xEAF958, 0, 0, 0, 2, 1550);
+        fixture.tick(2000);
+    }
+    assert((fixture.events == Events{{1, firefly::SwitchEvent::single_press}}));
+}
+
 void checkMappingAndRepeats() {
     for (size_t index = 0; index < firefly::homekit_button_count; ++index) {
         Fixture fixture;
@@ -67,7 +88,12 @@ void checkDoubleAndSeparateTaps() {
     double_tap.packet(0xEAF958, 0, 0, 2, 0, 650);
     double_tap.packet(0xEAF958, 0, 0, 2, 0, 700);
     double_tap.tick(2000);
-    assert((double_tap.events == Events{{1, firefly::SwitchEvent::double_press}}));
+    if constexpr (firefly::homekit_extended_presses) {
+        assert((double_tap.events == Events{{1, firefly::SwitchEvent::double_press}}));
+    } else {
+        assert((double_tap.events == Events{{1, firefly::SwitchEvent::single_press},
+                                           {1, firefly::SwitchEvent::single_press}}));
+    }
 
     Fixture separate;
     separate.packet(0xEAF958, 4, 0, 0, 0, 100);
@@ -92,13 +118,15 @@ void checkHoldAndRelease() {
         fixture.packet(0xEAF958, 0, 0, 0, 0x40, timestamp);
     }
     fixture.tick(4000);
-    assert((fixture.events == Events{{3, firefly::SwitchEvent::long_press}}));
+    assert((fixture.events == Events{{3, (firefly::homekit_extended_presses ? firefly::SwitchEvent::long_press :
+                                           firefly::SwitchEvent::single_press)}}));
 
     Fixture missed_hold;
     missed_hold.packet(0xEAF958, 2, 0, 0, 0, 100);
     missed_hold.packet(0xEAF958, 0, 0, 0, 2, 200);
     missed_hold.tick(2000);
-    assert((missed_hold.events == Events{{1, firefly::SwitchEvent::long_press}}));
+    assert((missed_hold.events == Events{{1, (firefly::homekit_extended_presses ? firefly::SwitchEvent::long_press :
+                                           firefly::SwitchEvent::single_press)}}));
 
     Fixture tap_then_hold;
     tap_then_hold.packet(0xEAF97F, kitchen_mask, 0, 0, 0, 100);
@@ -110,7 +138,8 @@ void checkHoldAndRelease() {
     tap_then_hold.packet(0xEAF97F, 0, 0, 0, kitchen_mask, 1400);
     tap_then_hold.tick(2500);
     assert((tap_then_hold.events == Events{{0, firefly::SwitchEvent::single_press},
-                                          {0, firefly::SwitchEvent::long_press}}));
+                                          {0, (firefly::homekit_extended_presses ? firefly::SwitchEvent::long_press :
+                                           firefly::SwitchEvent::single_press)}}));
 }
 
 void checkIndependentButtonsAndTimeouts() {
@@ -120,15 +149,21 @@ void checkIndependentButtonsAndTimeouts() {
     simultaneous.packet(0xEAF958, 0, 0, 6, 0, 200);
     simultaneous.packet(0xEAF97F, 0, 0, kitchen_mask, 0, 220);
     simultaneous.tick(600);
-    assert((simultaneous.events == Events{{0, firefly::SwitchEvent::single_press},
-                                          {1, firefly::SwitchEvent::single_press},
-                                          {2, firefly::SwitchEvent::single_press}}));
+    if constexpr (firefly::homekit_extended_presses) {
+        assert((simultaneous.events == Events{{0, firefly::SwitchEvent::single_press},
+                                              {1, firefly::SwitchEvent::single_press},
+                                              {2, firefly::SwitchEvent::single_press}}));
+    } else {
+        assert((simultaneous.events == Events{{1, firefly::SwitchEvent::single_press},
+                                              {2, firefly::SwitchEvent::single_press},
+                                              {0, firefly::SwitchEvent::single_press}}));
+    }
     Fixture lost_release;
     lost_release.packet(0xEAF958, 2, 0, 0, 0, 100);
     lost_release.tick(1000);
     lost_release.packet(0xEAF958, 0, 0, 2, 0, 1100);
     lost_release.tick(2000);
-    assert(lost_release.events.empty());
+    assert(lost_release.events.size() == (firefly::homekit_extended_presses ? 0 : 1));
 
     Fixture rollover;
     rollover.packet(0xEAF97F, kitchen_mask, 0, 0, 0, UINT32_MAX - 200);
@@ -183,6 +218,7 @@ void replayCapturedPackets() {
 }
 
 int main() {
+    checkImmediatePress();
     checkMappingAndRepeats();
     checkDoubleAndSeparateTaps();
     checkHoldAndRelease();

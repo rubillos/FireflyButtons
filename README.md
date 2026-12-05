@@ -1,0 +1,233 @@
+# Firefly Buttons
+
+Use the unused buttons on an RV's wireless Firefly/Spyder keypads as Apple Home buttons. An ESP32-S3 and CC1101 radio listen for keypad messages, check their CRC, and expose selected buttons through HomeSpan. Each mapped button sends single presses immediately by default; double and long presses can be enabled at compile time.
+
+This project started with a **2020 Thor Miramar 32.2**, a Firefly Gas Multiplex System V6, and battery-powered Spyder SSP-17 RF keypads identified as **BSSPZZFP4**. Blank spaces on these keypads have physical switches underneath and transmit messages when pressed. Your RV may have different panel IDs, blank positions, or a different radio protocol; discover those before configuring actions.
+
+The firmware receives RF only. It does not transmit Firefly commands or directly drive RV equipment. Actions are assigned in Apple Home to accessories you already control there. Original keypad functions continue to be handled by the RV's existing system.
+
+## Original panels and proposed updates
+
+These are the project's original panel photos alongside updated **design mockups**. The updates show added labels and revised icons, rather than photos of installed replacement labels. Label artwork alone does not implement a function.
+
+### Kitchen
+
+The original has a blank at the right of the third row. The mockup adds UPPER ACCENT there.
+
+| Original panel | Updated label mockup |
+| --- | --- |
+| ![Original kitchen keypad with a blank third-row right position](graphics/kitchen-keypad-original.png) | ![Kitchen keypad mockup with Upper Accent added](graphics/kitchen-keypad-latest-mockup.png) |
+
+### Sofa
+
+The original has blanks at the left of the second row and both positions of the third row. The mockup adds UPPER ACCENT, SHADE UP, and SHADE DOWN, and redraws the existing BUNK icons to depict the drop-down cab bunk.
+
+| Original panel | Updated label mockup |
+| --- | --- |
+| ![Original sofa keypad with three blank positions](graphics/sofa-keypad-original.png) | ![Sofa keypad mockup with Upper Accent and windshield shade labels](graphics/sofa-keypad-latest-mockup.png) |
+
+The current firmware exposes four HomeKit buttons: kitchen button 6 and sofa buttons 3, 5, and 6. The existing BUNK controls are not mapped to HomeKit. Physical positions must be checked against received messages; the firmware's button numbers are capture labels, not a documented row/column standard.
+
+## 1. Identify your keypads and available buttons
+
+1. Photograph each panel and record its location, model, and rear sticker. Keep each panel's observations separate. This project's stickers are `THOR,SW3-TG1/8702003,KITCHEN` and `THOR,SW4-TG6/8702517,SOFA`; these sticker codes are not the RF panel IDs.
+2. Draw a two-column, four-row grid for each panel, viewed from the front. Record existing functions and candidate blank positions.
+3. Check each candidate blank against the RV's original controls. A blank label alone does not establish that the RV ignores its command. Check taps and holds before assigning a second function.
+4. Confirm that your hardware uses the compatible RF format. A similar-looking keypad is not sufficient evidence. The supplied receiver is a useful first test because it logs valid messages from unknown panel IDs without needing them configured first.
+
+Use a worksheet like this and fill in the actual received values:
+
+| Panel/location | Physical row/side | Original function or blank | RF panel ID | Press mask | Desired action |
+| --- | --- | --- | --- | --- | --- |
+| Your panel | Row 1, left | … | … | … | … |
+
+## 2. Assemble the receiver
+
+You need an Unexpected Maker TinyS3, a CC1101 module suitable for the 433 MHz band with a 26 MHz crystal and suitable antenna, a USB data cable, and wiring. The existing radio configuration has received CRC-valid packets from both project panels.
+
+Use **3.3 V power and logic**. Match signals to your module's markings; header order varies between modules.
+
+| CC1101 signal | TinyS3 connection in `src/pins.h` |
+| --- | --- |
+| VCC | 3V3 |
+| GND | GND |
+| CSN / CS | GPIO21 |
+| GDO0 | GPIO5 |
+| SO / MISO | GPIO4 |
+| SI / MOSI | GPIO3 |
+| SCK | GPIO1 |
+| GDO2 | Unconnected |
+
+The current pin arrangement has been reviewed but has not yet been tested on hardware. The previously working arrangement was CS=34, GDO0=9, MISO=8, MOSI=7, SCK=6. Set `src/pins.h` to match your actual wiring. GPIO3 is an ESP32-S3 strapping pin; the present MOSI connection assumes default eFuse settings. Other ESP32 boards also need changes to the board configuration and TinyS3-specific RGB LED code.
+
+![CC1101 module with annotated header signals, component side](graphics/cc1101-top-pin-labels.png)
+
+See the [TinyS3 pinout](graphics/pins_tinys3.jpg) and [CC1101 underside labels](graphics/cc1101-bottom.png) for the specific hardware used here.
+
+## 3. Build, upload, and discover your panel IDs
+
+Open this folder in VS Code with PlatformIO installed. Keep the pinned platform and HomeSpan versions in [platformio.ini](platformio.ini) for the initial build. The configured pre-build script `tools/patch_homespan.py` fixes a HomeSpan 2.1.8 bug that otherwise emits a trailing comma in button permission JSON; keep this script enabled with the pinned dependency. Run the equivalent PlatformIO tasks or these commands in a PlatformIO terminal:
+
+```sh
+pio run -e um_tinys3
+pio run -e um_tinys3 -t upload
+pio device monitor -b 115200
+```
+
+The firmware flashes the RGB LED purple ten times, initializes HomeSpan and the radio, then listens. The serial monitor should report the CC1101 ready at **430.995 MHz**. Press and release one known button on one panel at a time. Unknown panels still produce decoded output, for example:
+
+```text
+  UNKNOWN panel=EAF958 button=1 PRESS
+  UNKNOWN panel=EAF958 button=1 SHORT_RELEASE
+```
+
+Here `EAF958` is the three-byte RF panel ID. This is an example from the sofa panel; use the six hexadecimal digits from your own log. Repeat several times, then test another panel to establish which ID belongs to which location. `UNKNOWN` means the ID has no friendly name in `panel_ids.h`; it does not mean the packet is invalid.
+
+Raw button messages have this observed structure:
+
+```text
+0A | EA F9 58 | FA | 01 00 00 00 | 46 EB
+     panel ID  type  event masks    CRC
+```
+
+The four event bytes represent current press, long hold, short release, and long release masks. For the example mask `01`, a held message has `01 01 00 00`; a short release has `00 00 01 00`; a long release has `00 00 00 01`. CRC bytes change with the message and are checked automatically. The format is inferred from captures and live reception, rather than manufacturer documentation.
+
+## 4. Map the blank positions on your panels
+
+Press each candidate blank independently and copy its panel ID, decoded button number, and raw mask into your worksheet. Repeat with a hold of more than a second and a release. Confirm nearby labeled buttons separately so the physical positions cannot be confused.
+
+The decoder currently assigns these names to the observed masks:
+
+| Decoder button | Mask | Decoder button | Mask |
+| --- | --- | --- | --- |
+| 1 | `0x01` | 2 | `0x10` |
+| 3 | `0x02` | 4 | `0x20` |
+| 5 | `0x04` | 6 | `0x40` |
+| 7 | `0x08` | 8 | `0x80` |
+
+These numbers do not establish a physical grid order. If your intended blank logs `button=4`, select `button_4_mask`, regardless of where that blank sits. Keep the decoder's mask table intact when adapting a compatible panel; customize the selected mappings instead.
+
+## 5. Configure your IDs and HomeKit buttons
+
+Edit [src/panel_ids.h](src/panel_ids.h) to replace the example IDs with your discovered IDs. Rename the constants and `panelName()` strings to match your panel locations if needed. For more panels, add a unique constant and a `panelName()` case for each. Update references in the mapping file when renaming constants.
+
+Then edit only the entries in `homekit_buttons[]` in [src/homekit_button_map.h](src/homekit_button_map.h). Each entry selects one panel, one button mask, and a friendly name. For example, **after replacing `kitchen_panel_id` with your panel's ID**, a configuration using its blank button 4 could contain:
+
+```cpp
+constexpr HomeKitButtonMapping homekit_buttons[] = {
+    {kitchen_panel_id, button_4_mask, "Dinette Accent"},
+};
+```
+
+Replace the existing entries with your desired set; do not leave the project's mappings active accidentally. Use one entry per panel/mask pair, and retain at least one entry. `homekit_button_count` automatically follows the array size.
+
+Array order determines HomeKit's persistent `ServiceLabelIndex`, beginning at 1. Finalize the order before pairing and keep it stable afterward so existing Home actions stay associated with the intended buttons. If you change the service list after pairing, inspect every action in Apple Home and re-pair if the accessory layout does not refresh correctly.
+
+Rebuild and upload. Confirm that the serial log now uses your friendly panel names and emits the intended `HomeKit button=…` events. The startup text mentioning kitchen and sofa is informational; it does not filter reception.
+
+## 6. Configure Wi-Fi and Apple Home
+
+In the 115200-baud serial monitor, enter `W` followed by Return and follow HomeSpan's Wi-Fi prompts. Credentials are stored in device NVS, not source files. The initial pairing code is **466-37-726**; HomeSpan's serial command `S <eight digits>` changes it.
+
+Add **Firefly Buttons** in Apple Home and assign actions for each configured button. By default, `FIREFLY_HOMEKIT_EXTENDED_PRESSES` is `0` in `src/homekit_config.h`. HomeKit is told that only SINGLE is supported. SINGLE fires on the first received press frame, without waiting for release or the 350 ms double-tap window. Repeated press/hold frames and release frames do not produce additional events; two taps produce two SINGLE events. Holding a button produces one SINGLE on press.
+
+Set the define to `1` in that header, or add `-DFIREFLY_HOMEKIT_EXTENDED_PRESSES=1` to PlatformIO `build_flags`, to enable all three gestures. Rebuild and upload after changing it.
+
+| Gesture (extended mode) | HomeKit event |
+| --- | --- |
+| Tap and release | SINGLE, after the 350 ms double-tap window |
+| Tap twice, starting the second press within that window | DOUBLE after the second short release |
+| Hold | LONG at the keypad's hold transition, about one second |
+
+In extended mode, a long release does not produce another single press. A tap followed by a hold produces SINGLE then LONG. Repeated RF frames are suppressed as duplicate gestures.
+
+### Toggle a light with one button
+
+A mapped button can toggle a light that is already controllable in Apple Home. No firmware change is needed:
+
+1. In Apple Home, open **Firefly Buttons**, select the desired button, and choose its **Single Press** action.
+2. On the accessory/scene selection screen, scroll down and select **Convert to Shortcut**.
+3. Add an **If** action, select the target light's **Power State**, and check whether it is on.
+4. In the **If** branch, add a **Control Home** action that turns that light **off**. In **Otherwise**, add a **Control Home** action that turns it **on**. Remove any unused default action.
+5. Save, then test a single press with the light initially off and again with it initially on.
+
+Each single press checks the light's current state and reverses it. With extended presses enabled, you can assign the same logic to double or long press instead.
+
+The shortcut runs on the active Apple Home hub, such as a HomePod or Apple TV. The ESP32 sends the button event; the hub checks the light's state and sends the light command. The iPhone is used for setup and does not need to remain present for this button-triggered shortcut. Keep the Home hub powered and connected, with access to both the ESP32 and the light.
+
+Apple documents [converting home automations to shortcuts](https://support.apple.com/guide/shortcuts/apd2a290f633/ios) and [running home automations from the home hub](https://support.apple.com/guide/shortcuts/apddb94c7489/ios).
+
+The proposed panel artwork includes shade and bunk imagery, but this firmware implements stateless HomeKit events. It does not provide motor direction, travel limits, or a continuous output while held. Assign actions appropriate to your existing accessory controls.
+
+## 7. Verify operation in your RV
+
+Test every configured blank with taps and holds; default single-only mode should fire once on press. If extended presses are enabled, also verify double and long events. Confirm the serial event, the HomeKit button number, and the resulting Home action. Also test every original labeled button to ensure it still performs its original function and does not trigger an unintended HomeKit action. Test at the final receiver location with Wi-Fi connected.
+
+The intended LED indications are green for mapped presses, cyan for mapped holds, and blue for unmapped presses/holds. It goes dark after release or a 500 ms reception gap. Brightness is deliberately low. Physical LED colors still need hardware confirmation.
+
+Counters print every ten seconds. Repeated valid frames increase `valid` even when event logs are suppressed. Persistent invalid packets, recoveries, or missing events warrant checking wiring, power, antenna placement, and radio settings. A reception gap over 500 ms can clear gesture state, losing or repeating an event.
+
+RF reception and long-hold/release messages have been validated on the project's panels. The integrated HomeKit firmware builds and passes native gesture tests in both configurations, including replay of 917 captured frames. On 2026-12-05, the user confirmed that the uploaded single-only firmware works properly and shortens response delay in Apple Home. No updated latency measurement was supplied; broader range and extended-mode HomeKit gesture validation remain outstanding.
+
+## 8. Make labels for your layout
+
+After confirming the mapping and actions, label your chosen blank positions. The [graphics guide](graphics/README.md) describes the editable SVGs, outlined lettering, PNGs, fonts, and regeneration tools. Download the [white-on-black label set](graphics/keypad-labels.zip) or [black-on-white set](graphics/keypad-labels-black-on-white.zip). Brother label documents are in [labels](labels/).
+
+![White-on-black labels for Upper Accent, Shade Up/Down, and Bunk Up/Down](graphics/labels-preview.png)
+
+Measure your own keypad's available space and print a paper proof before producing labels. Artwork dimensions are design dimensions, not measured physical label sizes. Nunito SemiBold is a visual approximation of the original lettering. Keep your before photo, worksheet, and final layout with your customized project.
+
+## If your panels are not received
+
+First distinguish a radio initialization failure from a listening receiver that sees no valid packets. Initialization failures point to SPI wiring, power, or module compatibility. A listening radio with no packets may indicate a different frequency or protocol.
+
+The project's **431.06 MHz** capture filenames describe the SDR tuning frequency. They are not a measured modem center. Capture analysis suggested an FSK midpoint near **430.995 MHz**, where the CC1101 subsequently received valid packets. Do not use the older, unverified 315 MHz assumption to choose hardware.
+
+For compatible panels, the implemented settings are 2-FSK, 39.871 kbit/s, 57.129 kHz deviation, 270.833 kHz receive bandwidth, sync `0x2DD4`, and fixed 11-byte post-sync packets. Native radio CRC, whitening, and Manchester encoding are disabled; the captured CRC is checked in software. Frequency can be overridden in the existing PlatformIO environment, for example:
+
+```ini
+build_flags =
+    -D FIREFLY_FREQUENCY_HZ=430995000UL
+```
+
+Change frequency based on measured reception. If the radio format differs, changing panel IDs will not make the current decoder work. Use an SDR to capture individual taps and holds, keep original recordings, avoid clipped samples, and investigate the actual carrier and modulation first. [tools/analyze_panel_iq.py](tools/analyze_panel_iq.py) is an experimental NumPy-based decoder tuned to this project's 1 Msps CU8 captures. It is not a universal Firefly decoder. An existing capture can be analyzed with a Python interpreter that has NumPy:
+
+```sh
+python3 tools/analyze_panel_iq.py captures/panel1-lowgain/button1_431.06M_1000k.cu8 --output /tmp/firefly-analysis.json
+```
+
+The [captured button map](captures/panel1-button-map.json) contains messages and evidence. CRC16 uses polynomial `0x8005`, initial value `0xFFFF`, MSB-first processing, no final XOR, and a big-endian checksum over the nine bytes after sync.
+
+`A5` messages are status packets and do not trigger buttons. The serial `battery=…V` interpretation is a hypothesis based on little-endian millivolts; it has not been verified against a measured battery voltage and is not exposed as HomeKit battery telemetry.
+
+## Source map and regression checks
+
+| File | Purpose |
+| --- | --- |
+| `src/pins.h` | Actual receiver wiring |
+| `src/panel_ids.h` | Panel IDs and display names |
+| `src/homekit_button_map.h` | Selected blank buttons, names, and HomeKit order |
+| `src/firefly_packet.h` | Packet format, CRC, and mask names |
+| `src/button_gestures.h` | Gesture recognition and timing |
+| `src/homekit_buttons.cpp` | HomeSpan services and queued notifications |
+| `src/cc1101_receiver.cpp` | Radio configuration and packet reception |
+| `src/main.cpp` | Serial discovery, LED feedback, and main loop |
+
+The native tests cover the project's original panels and four-button mapping. Their fixed panel IDs, expected names, selected buttons, and capture replay expectations must be updated if you customize those values. They do not test RF reception or HomeKit delivery. Build the firmware after configuration changes; use adapted native tests when changing decoding or gesture logic.
+
+For the unmodified project configuration, run:
+
+```sh
+clang++ -std=c++17 -Wall -Wextra -Werror -Isrc test/check_packet_decoder.cpp -o /tmp/check_firefly_packets
+echo 0aeaf958fa0100000046eb | /tmp/check_firefly_packets
+clang++ -std=c++17 -Wall -Wextra -Werror -Isrc test/check_homekit_buttons.cpp -o /tmp/check_firefly_homekit
+/tmp/check_firefly_homekit </dev/null
+```
+
+The recorded full regression passed 917 captured frames. The one-frame command above is a decoder smoke check; running the gesture test without stdin exercises its built-in scenarios without replaying capture files.
+
+### Diagnose intermittent HomeKit actions
+
+A `HomeKit button=… SINGLE` line means the firmware queued a notification; it does not confirm receipt or action execution by the Home hub. Enter `L 2` and Return in the serial monitor to enable HomeSpan's outgoing event logs, reproduce a failed press, then enter lowercase `s` and Return for Wi-Fi and client status. Capture the RF press, HomeKit line, outgoing `EVENT/1.0` messages, and any connection changes together. Enter `L 0` to restore normal logging. Identify connected client IPs to distinguish the Home hub from a phone.
+
+A user-supplied log exposed malformed `"perms":["pr","ev",]` arrays from the pinned HomeSpan serializer. The build-time fix changes these to valid JSON while preserving stateless event semantics. Its host regression is `python3 test/check_homespan_permissions.py`. The patched firmware builds and passes regression. On 2026-12-05, the user reported that the fix appears to work in initial on-device testing; further reliability testing is ongoing.

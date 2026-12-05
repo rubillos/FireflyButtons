@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img">
+  <title>Shade Down</title>
+  <path fill="#000000" fill-rule="evenodd" d="M 12,32 L 94,32 L 94,46 L 12,46 Z M 18,37 L 88,37 L 88,41 L 18,41 Z"/>
+  <path fill="#000000" fill-rule="evenodd" d="M 21,46 L 85,46 L 85,103 L 21,103 Z M 27,46 L 79,46 L 79,97 L 27,97 Z"/>
+  <path fill="#000000" fill-rule="evenodd" d="M 8,35 L 12,35 L 12,43 L 8,43 Z"/>
+  <path fill="#000000" fill-rule="evenodd" d="M 94,35 L 98,35 L 98,43 L 94,43 Z"/>
+  <path fill="#000000" fill-rule="evenodd" d="M 112,103 L 99,83 L 109,83 L 109,41 L 115,41 L 115,83 L 125,83 Z"/>
+</svg>

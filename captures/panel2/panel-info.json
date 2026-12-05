@@ -1,0 +1,71 @@
+{
+  "panel": "panel2",
+  "sticker_text": "THOR,SW4-TG6/8702517,SOFA",
+  "location_label": "SOFA",
+  "candidate_panel_id_hex": "eaf958",
+  "observed_button_message_type_hex": "fa",
+  "button1_mask_hex": "01",
+  "button1_press_message_after_sync_hex": "0aeaf958fa0100000046eb",
+  "button1_short_release_message_after_sync_hex": "0aeaf958fa0000010054eb",
+  "button1_analysis": "captures/panel2/button1-analysis.json",
+  "validation": {
+    "valid": 107,
+    "invalid": 0,
+    "not_checked": 0
+  },
+  "identifier_note": "Three-byte identifier boundary inferred from kitchen/sofa button packets and the previously recorded A5 messages; not manufacturer-documented.",
+  "live_validation": {
+    "date": "2026-12-05",
+    "source": "User-provided TinyS3 serial log",
+    "receiver_frequency_hz": 430995000,
+    "cc1101_version_hex": "14",
+    "run_counters": {
+      "valid": 183,
+      "invalid": 0,
+      "recoveries": 0
+    },
+    "run_counter_scope": "Both panels combined",
+    "sofa_button_masks_observed": {
+      "1": "01",
+      "2": "10",
+      "3": "02",
+      "4": "20",
+      "5": "04",
+      "6": "40"
+    },
+    "event_types_observed": [
+      "PRESS",
+      "SHORT_RELEASE"
+    ],
+    "a5_message_after_sync_hex": "0aeaf958a50080a60b17f0"
+  },
+  "live_hold_validation": {
+    "date": "2026-12-05",
+    "source": "User-provided TinyS3 serial log",
+    "button_number": 3,
+    "mask_hex": "02",
+    "events": [
+      {
+        "event": "PRESS",
+        "timestamp_ms": 176408,
+        "after_sync_hex": "0aeaf958fa020000007aeb"
+      },
+      {
+        "event": "HOLD",
+        "timestamp_ms": 177401,
+        "after_sync_hex": "0aeaf958fa02020000fac0"
+      },
+      {
+        "event": "LONG_RELEASE",
+        "timestamp_ms": 178593,
+        "after_sync_hex": "0aeaf958fa0000000252e7"
+      }
+    ],
+    "hold_delay_ms": 993,
+    "run_counters": {
+      "valid": 238,
+      "invalid": 0,
+      "recoveries": 0
+    }
+  }
+}

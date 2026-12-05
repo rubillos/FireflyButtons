@@ -2,6 +2,11 @@
 
 ## Text and icon labels
 
+Black-on-white PNG counterparts are `label-*-black-on-white.png`. They preserve
+the original dimensions and spacing with a white border. Download the five PNGs
+together in `keypad-labels-black-on-white.zip`; see `labels-black-on-white-preview.png`.
+Regenerate after the originals with `tools/create_black_on_white_labels.py`.
+
 `label-*-white-on-black.svg` and matching PNGs combine two-line Nunito SemiBold
 labels with the current windshield shade, cab bunk, and upper accent icons.
 Each has an opaque black background and white artwork. SVG lettering is outlined

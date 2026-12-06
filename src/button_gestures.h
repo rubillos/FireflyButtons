@@ -1,7 +1,7 @@
 #pragma once
 
 #include "firefly_packet.h"
-#include "homekit_button_map.h"
+#include "panel_button_map.h"
 #include "homekit_config.h"
 
 namespace firefly {

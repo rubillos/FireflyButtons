@@ -3,8 +3,9 @@
 
 #include "cc1101_receiver.h"
 #include "firefly_packet.h"
-#include "homekit_button_map.h"
+#include "panel_button_map.h"
 #include "homekit_buttons.h"
+#include "led_strip.h"
 #include "pins.h"
 
 namespace {
@@ -27,6 +28,10 @@ PanelState panels[8];
 constexpr uint8_t led_brightness = 0x01;
 enum class ButtonLedState { off, non_homekit, pressed, held };
 ButtonLedState button_led_state = ButtonLedState::off;
+uint8_t button_led_white = 0;
+bool button_led_yellow = false;
+constexpr uint32_t off_flash_period_ms = 3000;
+constexpr uint32_t off_flash_duration_ms = 30;
 
 void flashStartupLed() {
     pinMode(RGB_PWR, OUTPUT);
@@ -48,28 +53,37 @@ void updateButtonLed() {
         for (const PanelState &panel : panels) {
             // Clear stale indications if a release packet is lost.
             if (!panel.used || now_ms - panel.last_seen_ms > 500) continue;
-            uint8_t homekit_mask = 0;
-            for (const auto &mapping : firefly::homekit_buttons) {
-                if (mapping.panel_id == panel.panel_id) homekit_mask |= mapping.mask;
-            }
+            const uint8_t mapped_mask = firefly::mappedButtonMask(panel.panel_id);
             // Mapped holds take priority over mapped presses and unmapped buttons.
-            if (panel.data[1] & homekit_mask) {
+            if (panel.data[1] & mapped_mask) {
                 next_state = ButtonLedState::held;
                 break;
             }
-            if (panel.data[0] & homekit_mask) {
+            if (panel.data[0] & mapped_mask) {
                 next_state = ButtonLedState::pressed;
-            } else if (((panel.data[0] | panel.data[1]) & ~homekit_mask) &&
+            } else if (((panel.data[0] | panel.data[1]) & ~mapped_mask) &&
                        next_state == ButtonLedState::off) {
                 next_state = ButtonLedState::non_homekit;
             }
         }
     }
-    if (next_state == button_led_state) return;
+    const uint8_t next_white = next_state == ButtonLedState::off ? ledStripIndicatorWhite() : 0;
+    // Lowest priority: a brief heartbeat only when neither RF nor strip white
+    // needs the indicator. Keep the timer nonblocking for radio reception.
+    const bool next_yellow = next_state == ButtonLedState::off && next_white == 0 &&
+                             now_ms % off_flash_period_ms < off_flash_duration_ms;
+    if (next_state == button_led_state && next_white == button_led_white &&
+        next_yellow == button_led_yellow) return;
     button_led_state = next_state;
+    button_led_white = next_white;
+    button_led_yellow = next_yellow;
     switch (button_led_state) {
         case ButtonLedState::off:
-            rgbLedWrite(RGB_BUILTIN, 0, 0, 0);
+            if (next_yellow) {
+                rgbLedWrite(RGB_BUILTIN, led_brightness, led_brightness, 0);
+            } else {
+                rgbLedWrite(RGB_BUILTIN, next_white, next_white, next_white);
+            }
             break;
         case ButtonLedState::pressed:
             rgbLedWrite(RGB_BUILTIN, 0, led_brightness, 0);
@@ -119,6 +133,7 @@ void handlePacket(const RadioPacket &raw) {
         printRawPacket(raw, &packet);
         return;
     }
+    handleLedStripPacket(packet);
     handleHomeKitPacket(packet);
     PanelState *previous = nullptr;
     for (PanelState &panel : panels) {
@@ -175,6 +190,7 @@ void startReceiver() {
 
 void setup() {
     Serial.begin(115200);
+    initializeLedStripPins();
     flashStartupLed();
 
     Serial.println("Firefly Buttons starting on TinyS3.");
@@ -186,7 +202,7 @@ void setup() {
 }
 
 void loop() {
-    pollHomeKit();
+    pollLedStrip();
     if (!radio_ready) {
         if (millis() - last_retry_ms >= 3000) startReceiver();
     } else {
@@ -202,7 +218,9 @@ void loop() {
             case ReceiveResult::none: break;
         }
     }
+    pollLedStrip();
     updateButtonLed();
+    pollHomeKit();
     if (millis() - last_summary_ms >= 10000) {
         last_summary_ms = millis();
         Serial.printf("Receiver=%s valid=%lu invalid=%lu recoveries=%lu\n",

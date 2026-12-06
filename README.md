@@ -1,10 +1,10 @@
 # Firefly Buttons
 
-Use the unused buttons on an RV's wireless Firefly/Spyder keypads as Apple Home buttons. An ESP32-S3 and CC1101 radio listen for keypad messages, check their CRC, and expose selected buttons through HomeSpan. Each mapped button sends single presses immediately by default; double and long presses can be enabled at compile time.
+Use the unused buttons on an RV's wireless Firefly/Spyder keypads as Apple Home buttons. An ESP32-S3 and CC1101 radio listen for keypad messages, check their CRC, and expose selected buttons through HomeSpan. Kitchen button 6 and sofa button 3 toggle a locally driven Upper Accent LED strip on the first received press. Sofa buttons 5 and 6 send HomeKit events for shade up/down; double and long HomeKit presses can be enabled at compile time.
 
 This project started with a **2020 Thor Miramar 32.2**, a Firefly Gas Multiplex System V6, and battery-powered Spyder SSP-17 RF keypads identified as **BSSPZZFP4**. Blank spaces on these keypads have physical switches underneath and transmit messages when pressed. Your RV may have different panel IDs, blank positions, or a different radio protocol; discover those before configuring actions.
 
-The firmware receives RF only. It does not transmit Firefly commands or directly drive RV equipment. Actions are assigned in Apple Home to accessories you already control there. Original keypad functions continue to be handled by the RV's existing system.
+The radio receives RF only and does not transmit Firefly commands. The TinyS3 directly drives the LED strip through an external MOSFET and exposes its power and brightness in Apple Home. Shade actions are assigned in Apple Home to the existing shade module. Original keypad functions continue to be handled by the RV's existing system.
 
 ## Original panels and proposed updates
 
@@ -26,7 +26,7 @@ The original has blanks at the left of the second row and both positions of the 
 | --- | --- |
 | ![Original sofa keypad with three blank positions](graphics/sofa-keypad-original.png) | ![Sofa keypad mockup with Upper Accent and windshield shade labels](graphics/sofa-keypad-latest-mockup.png) |
 
-The current firmware exposes four HomeKit buttons: kitchen button 6 and sofa buttons 3, 5, and 6. The existing BUNK controls are not mapped to HomeKit. Physical positions must be checked against received messages; the firmware's button numbers are capture labels, not a documented row/column standard.
+The firmware exposes only two HomeKit buttons: sofa button 5 (HomeKit button 1) and sofa button 6 (HomeKit button 2). Kitchen button 6 and sofa button 3 operate the local strip and are not exposed as HomeKit buttons. A separate Upper Accent light accessory sits alongside Firefly Buttons under Firefly Bridge. The existing BUNK controls are not mapped to HomeKit. Physical positions must be checked against received messages; the firmware's button numbers are capture labels, not a documented row/column standard.
 
 ## 1. Identify your keypads and available buttons
 
@@ -58,11 +58,21 @@ Use **3.3 V power and logic**. Match signals to your module's markings; header o
 | SCK | GPIO1 |
 | GDO2 | Unconnected |
 
-The current pin arrangement has been reviewed but has not yet been tested on hardware. The previously working arrangement was CS=34, GDO0=9, MISO=8, MOSI=7, SCK=6. Set `src/pins.h` to match your actual wiring. GPIO3 is an ESP32-S3 strapping pin; the present MOSI connection assumes default eFuse settings. Other ESP32 boards also need changes to the board configuration and TinyS3-specific RGB LED code.
+The current CC1101 pin arrangement has been validated on hardware. The previous arrangement was CS=34, GDO0=9, MISO=8, MOSI=7, SCK=6; those old SPI pins conflict with the new LED/button pins. Set `src/pins.h` to match your actual wiring. GPIO3 is an ESP32-S3 strapping pin; the present MOSI connection assumes default eFuse settings. Other ESP32 boards also need changes to the board configuration and TinyS3-specific RGB LED code.
 
 ![CC1101 module with annotated header signals, component side](graphics/cc1101-top-pin-labels.png)
 
 See the [TinyS3 pinout](graphics/pins_tinys3.jpg) and [CC1101 underside labels](graphics/cc1101-bottom.png) for the specific hardware used here.
+
+### LED strip and wired toggle button
+
+`src/pins.h` also defines `led_drive_pin=8` and `toggle_button_pin=7`. Connect the active-low momentary button between GPIO7 and ground; firmware enables the internal pull-up and debounces presses for 20 ms. Holding it produces one toggle, and release rearms it. A button held during initialization must be released before it can toggle.
+
+GPIO8 supplies 20 kHz PWM to the gate circuit of a 3.3 V logic-compatible N-channel MOSFET. Use a gate resistor and gate-to-source pull-down, connect source to ground and drain to the strip's negative lead, and connect the strip's positive lead to its 12 V supply. The TinyS3, MOSFET source, and 12 V supply negative share ground. Power the TinyS3 through its normal regulated input. The strip output starts off at boot.
+
+The integrated code comes from the Home-LED v0.5 `TINYS3` + `PNGXPRS_UPPER_LED` single-channel LED path. All needed source is in this repository; no other project is needed to build. It retains gamma 2.8, 500 ms full-scale fade up, 2000 ms full-scale fade down, and 300 ms brightness adjustments. Local toggles begin the fade at the next 10 ms update; they do not wait for release, a gesture window, or an Apple Home shortcut. Every panel or wired-button turn-on targets 100% brightness, including after a 30% hold followed by off; it does not restore the previous on level. Apple Home can set a dimmer brightness. Fades run cooperatively on the receiver loop without delays or a second task; synchronous HomeSpan work can still stall that loop.
+
+When the strip is on, pressing kitchen 6, sofa 3, or the wired button starts an off fade. Keep that same button down for **more than 800 ms** to select **30% brightness** instead: the fade continues down to 30% and stops, with HomeKit updated to On/30%. The timer uses locally observed press duration rather than waiting for the keypad's approximately one-second HOLD flag. Releasing sooner completes the off fade. While the decision is pending, the fade cannot fall below 30% (or its starting level if already below 30%); a qualifying hold from below 30% fades up to 30%. Another local press, a HomeKit light command, or a 500 ms RF timeout cancels the pending hold. Turning the strip on does not arm this gesture.
 
 ## 3. Build, upload, and discover your panel IDs
 
@@ -105,31 +115,44 @@ The decoder currently assigns these names to the observed masks:
 | 5 | `0x04` | 6 | `0x40` |
 | 7 | `0x08` | 8 | `0x80` |
 
-These numbers do not establish a physical grid order. If your intended blank logs `button=4`, select `button_4_mask`, regardless of where that blank sits. Keep the decoder's mask table intact when adapting a compatible panel; customize the selected mappings instead.
+These numbers do not establish a physical grid order. If your intended blank logs `button=4`, select `button_4_id`, regardless of where that blank sits. Keep the decoder's mask table intact when adapting a compatible panel; customize the selected mappings instead.
 
 ## 5. Configure your IDs and HomeKit buttons
 
 Edit [src/panel_ids.h](src/panel_ids.h) to replace the example IDs with your discovered IDs. Rename the constants and `panelName()` strings to match your panel locations if needed. For more panels, add a unique constant and a `panelName()` case for each. Update references in the mapping file when renaming constants.
 
-Then edit only the entries in `homekit_buttons[]` in [src/homekit_button_map.h](src/homekit_button_map.h). Each entry selects one panel, one button mask, and a friendly name. For example, **after replacing `kitchen_panel_id` with your panel's ID**, a configuration using its blank button 4 could contain:
+Configure the two separate arrays in [src/panel_button_map.h](src/panel_button_map.h). Each entry contains only a panel ID and button mask. Names are generated from `panelName()` and the captured mask-to-button-number table, for example `SOFA Button 5`:
+
+- `local_led_buttons[]` contains immediate local strip controls. These entries never create HomeKit button services. The project uses kitchen 6 and sofa 3.
+- `homekit_buttons[]` contains only controls exposed as HomeKit buttons. The project uses sofa 5 for shade up and sofa 6 for shade down.
+
+For example, after replacing the example panel IDs with your discovered IDs:
 
 ```cpp
-constexpr HomeKitButtonMapping homekit_buttons[] = {
-    {kitchen_panel_id, button_4_mask, "Dinette Accent"},
+constexpr PanelButtonMapping local_led_buttons[] = {
+    {kitchen_panel_id, button_6_id},
+    {sofa_panel_id, button_3_id},
+};
+
+constexpr PanelButtonMapping homekit_buttons[] = {
+    {sofa_panel_id, button_5_id},
+    {sofa_panel_id, button_6_id},
 };
 ```
 
-Replace the existing entries with your desired set; do not leave the project's mappings active accidentally. Use one entry per panel/mask pair, and retain at least one entry. `homekit_button_count` automatically follows the array size.
+Replace these entries with your desired set; do not leave the project's mappings active accidentally. Use one entry per panel/mask pair and retain at least one entry in each array. `local_led_button_count` and `homekit_button_count` follow their respective array sizes. Both lists contribute to the mapped RF indicator colors.
 
-Array order determines HomeKit's persistent `ServiceLabelIndex`, beginning at 1. Finalize the order before pairing and keep it stable afterward so existing Home actions stay associated with the intended buttons. If you change the service list after pairing, inspect every action in Apple Home and re-pair if the accessory layout does not refresh correctly.
+Only `homekit_buttons[]` order determines HomeKit's persistent `ServiceLabelIndex`, beginning at 1. Finalize this order before pairing and keep it stable afterward. The current shade indices are 1 and 2; earlier firmware advertised them as 3 and 4 alongside two unused local slots. The shade event characteristic IIDs remain 17 and 21; the removed local services are not advertised. After this update, verify both shade actions and the new button labels. If Apple Home retains stale buttons or assignments, remove and re-pair Firefly Bridge. The local LED buttons should not appear as programmable buttons.
 
-Rebuild and upload. Confirm that the serial log now uses your friendly panel names and emits the intended `HomeKit button=…` events. The startup text mentioning kitchen and sofa is informational; it does not filter reception.
+Rebuild and upload. Confirm local LED presses produce `Upper Accent` output, and shade presses produce the intended `HomeKit button=1` or `button=2` events.
 
 ## 6. Configure Wi-Fi and Apple Home
 
 In the 115200-baud serial monitor, enter `W` followed by Return and follow HomeSpan's Wi-Fi prompts. Credentials are stored in device NVS, not source files. The initial pairing code is **466-37-726**; HomeSpan's serial command `S <eight digits>` changes it.
 
-Add **Firefly Buttons** in Apple Home and assign actions for each configured button. By default, `FIREFLY_HOMEKIT_EXTENDED_PRESSES` is `0` in `src/homekit_config.h`. HomeKit is told that only SINGLE is supported. SINGLE fires on the first received press frame, without waiting for release or the 350 ms double-tap window. Repeated press/hold frames and release frames do not produce additional events; two taps produce two SINGLE events. Holding a button produces one SINGLE on press.
+Pair **Firefly Bridge** in Apple Home. It contains a **Firefly Buttons** accessory with two shade buttons and a separate **Upper Accent** light accessory, which controls the local strip including brightness. When upgrading from the earlier standalone accessory, remove it from Apple Home and re-pair with this bridge firmware. Assign sofa button 5 (HomeKit button 1) to shade up and sofa button 6 (HomeKit button 2) to shade down. If upgrading from the four-button bridge layout, verify/reassign these actions and re-pair if Apple Home shows stale entries. Replace scenes or automations targeting the old separate LED module with the new Upper Accent light. Kitchen 6 and sofa 3 need no HomeKit button actions.
+
+By default, `FIREFLY_HOMEKIT_EXTENDED_PRESSES` is `0` in `src/homekit_config.h`. HomeKit is told that only SINGLE is supported. SINGLE fires on the first received press frame, without waiting for release or the 350 ms double-tap window. Repeated press/hold frames and release frames do not produce additional events; two taps produce two SINGLE events. Holding a button produces one SINGLE on press.
 
 Set the define to `1` in that header, or add `-DFIREFLY_HOMEKIT_EXTENDED_PRESSES=1` to PlatformIO `build_flags`, to enable all three gestures. Rebuild and upload after changing it.
 
@@ -141,9 +164,9 @@ Set the define to `1` in that header, or add `-DFIREFLY_HOMEKIT_EXTENDED_PRESSES
 
 In extended mode, a long release does not produce another single press. A tap followed by a hold produces SINGLE then LONG. Repeated RF frames are suppressed as duplicate gestures.
 
-### Toggle a light with one button
+### Toggle a separate HomeKit light with a HomeKit-routed button
 
-A mapped button can toggle a light that is already controllable in Apple Home. No firmware change is needed:
+The local Upper Accent strip needs no Home shortcut: kitchen 6, sofa 3, and the wired button toggle it directly, with the HomeKit light state updated locally. The following optional method is for a different light and an entry in `homekit_buttons[]`. It adds Home hub processing time:
 
 1. In Apple Home, open **Firefly Buttons**, select the desired button, and choose its **Single Press** action.
 2. On the accessory/scene selection screen, scroll down and select **Convert to Shortcut**.
@@ -157,13 +180,13 @@ The shortcut runs on the active Apple Home hub, such as a HomePod or Apple TV. T
 
 Apple documents [converting home automations to shortcuts](https://support.apple.com/guide/shortcuts/apd2a290f633/ios) and [running home automations from the home hub](https://support.apple.com/guide/shortcuts/apddb94c7489/ios).
 
-The proposed panel artwork includes shade and bunk imagery, but this firmware implements stateless HomeKit events. It does not provide motor direction, travel limits, or a continuous output while held. Assign actions appropriate to your existing accessory controls.
+The proposed panel artwork includes shade and bunk imagery. Shade control remains stateless HomeKit events. It does not provide motor direction, travel limits, or a continuous output while held. Assign actions appropriate to your existing accessory controls.
 
 ## 7. Verify operation in your RV
 
-Test every configured blank with taps and holds; default single-only mode should fire once on press. If extended presses are enabled, also verify double and long events. Confirm the serial event, the HomeKit button number, and the resulting Home action. Also test every original labeled button to ensure it still performs its original function and does not trigger an unintended HomeKit action. Test at the final receiver location with Wi-Fi connected.
+Test kitchen 6, sofa 3, and the wired button with Wi-Fi/Home hub unavailable as well as connected: each press should toggle Upper Accent once and repeated/held frames should not toggle again. Check power and brightness control in Apple Home and fading after rapid on/off reversals. Then test sofa 5/6 against the shade; default single-only mode should fire once on press. If extended presses are enabled, also verify double and long events. Confirm the serial event, the HomeKit button number, and the resulting Home action. Also test every original labeled button to ensure it still performs its original function and does not trigger an unintended HomeKit action. Test at the final receiver location with Wi-Fi connected.
 
-The intended LED indications are green for mapped presses, cyan for mapped holds, and blue for unmapped presses/holds. It goes dark after release or a 500 ms reception gap. Brightness is deliberately low. Physical LED colors still need hardware confirmation.
+The onboard RGB indications remain green for mapped presses (including the local LED controls), cyan for mapped holds, and blue for unmapped presses/holds. These colors take priority and remain at channel level `0x01`. When no RF button indication is active, the LED displays the strip's current fading logical brightness in white, scaled to a maximum channel value of 20 (`stripIndicatorWhite()` in `src/led_strip_logic.h`). When the strip has finished fading off, the onboard LED flashes yellow for 30 ms every three seconds at channel level `0x01`. This nonblocking off indication has the lowest priority; any RF button color or strip brightness display overrides it. A 500 ms RF gap or an offline receiver clears the button color and reveals the white display. Physical colors and the new strip output still need hardware confirmation.
 
 Counters print every ten seconds. Repeated valid frames increase `valid` even when event logs are suppressed. Persistent invalid packets, recoveries, or missing events warrant checking wiring, power, antenna placement, and radio settings. A reception gap over 500 ms can clear gesture state, losing or repeating an event.
 
@@ -204,16 +227,18 @@ The [captured button map](captures/panel1-button-map.json) contains messages and
 
 | File | Purpose |
 | --- | --- |
-| `src/pins.h` | Actual receiver wiring |
+| `src/pins.h` | Receiver, MOSFET output, and wired button wiring |
 | `src/panel_ids.h` | Panel IDs and display names |
-| `src/homekit_button_map.h` | Selected blank buttons, names, and HomeKit order |
+| `src/panel_button_map.h` | Separate local LED and HomeKit panel button lists, generated names, and HomeKit service order |
+| `src/led_strip_logic.h` | Local RF press routing, PWM fade math, white indicator scale, and wired debounce |
+| `src/led_strip.cpp` | Upper Accent HomeKit light, PWM output, and wired button |
 | `src/firefly_packet.h` | Packet format, CRC, and mask names |
 | `src/button_gestures.h` | Gesture recognition and timing |
 | `src/homekit_buttons.cpp` | HomeSpan services and queued notifications |
 | `src/cc1101_receiver.cpp` | Radio configuration and packet reception |
 | `src/main.cpp` | Serial discovery, LED feedback, and main loop |
 
-The native tests cover the project's original panels and four-button mapping. Their fixed panel IDs, expected names, selected buttons, and capture replay expectations must be updated if you customize those values. They do not test RF reception or HomeKit delivery. Build the firmware after configuration changes; use adapted native tests when changing decoding or gesture logic.
+The native tests cover the project's original panels, two local LED mappings, and two HomeKit shade mappings. Their fixed panel IDs, expected names, selected buttons, and capture replay expectations must be updated if you customize those values. They do not test RF reception or HomeKit delivery. Build the firmware after configuration changes; use adapted native tests when changing decoding or gesture logic.
 
 For the unmodified project configuration, run:
 
@@ -222,9 +247,11 @@ clang++ -std=c++17 -Wall -Wextra -Werror -Isrc test/check_packet_decoder.cpp -o 
 echo 0aeaf958fa0100000046eb | /tmp/check_firefly_packets
 clang++ -std=c++17 -Wall -Wextra -Werror -Isrc test/check_homekit_buttons.cpp -o /tmp/check_firefly_homekit
 /tmp/check_firefly_homekit </dev/null
+clang++ -std=c++17 -Wall -Wextra -Werror -Isrc test/check_led_strip.cpp -o /tmp/check_firefly_led
+/tmp/check_firefly_led </dev/null
 ```
 
-The recorded full regression passed 917 captured frames. The one-frame command above is a decoder smoke check; running the gesture test without stdin exercises its built-in scenarios without replaying capture files.
+The integrated regression replays 917 captured frames: six local LED toggles from kitchen button 6, no HomeKit shade events from those recordings, and no extra local toggles from other buttons/status packets. Synthetic scenarios exercise the sofa local control and both shade mappings in single-only and extended modes. The one-frame command above is a decoder smoke check; running the gesture test without stdin exercises its built-in scenarios without replaying capture files.
 
 ### Diagnose intermittent HomeKit actions
 

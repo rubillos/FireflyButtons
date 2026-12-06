@@ -11,6 +11,16 @@ constexpr uint8_t button_message_type = 0xFA;
 constexpr uint8_t status_message_type = 0xA5;
 constexpr uint8_t button_masks[] = {0x01, 0x10, 0x02, 0x20, 0x04, 0x40, 0x08, 0x80};
 
+// User-provided keypad button numbers, using the captured RF mask order.
+constexpr uint8_t button_1_id = button_masks[0];
+constexpr uint8_t button_2_id = button_masks[1];
+constexpr uint8_t button_3_id = button_masks[2];
+constexpr uint8_t button_4_id = button_masks[3];
+constexpr uint8_t button_5_id = button_masks[4];
+constexpr uint8_t button_6_id = button_masks[5];
+constexpr uint8_t button_7_id = button_masks[6];
+constexpr uint8_t button_8_id = button_masks[7];
+
 struct Packet {
     uint32_t panel_id;
     uint8_t message_type;

@@ -4,6 +4,7 @@
 #include <iostream>
 #include <string>
 #include "firefly_packet.h"
+#include "panel_button_map.h"
 
 int main() {
     std::string encoded;

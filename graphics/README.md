@@ -29,12 +29,15 @@ Regenerate using `tools/create_keypad_labels.py` with the same Python interprete
 Font source files and SIL Open Font License are in `fonts`.
 
 `bunk-up` and `bunk-down` depict the drop-down cab bunk above the driver and
-passenger seats. UP shows the two seatbacks beneath a raised horizontal line;
+passenger seats. UP shows the two seatbacks beneath a raised horizontal line
+with a small flattened pillow and short headboard at its left end, both reaching
+the same height above the bunk;
 DOWN shows a single bed with pillow above the same seatbacks. Seats are solid
 silhouettes with full-width rounded tops, no protruding headrests, and sides
 tapering inward toward narrower bottoms (6 units per side). A solid lower cushion
 at each seat bottom is 30.6 units wide (90% of the 34-unit seatback top width),
-centered beneath the backrest. See `bunk-preview.png`.
+centered beneath the backrest. Direction arrows beside the seats match the
+shade labels. See `bunk-preview.png`.
 
 Three icons redrawn as vector geometry from the approved sofa keypad mockup:
 upper accent (light strip and three upward rays), shade up, and shade down.

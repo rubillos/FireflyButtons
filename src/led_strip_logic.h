@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cmath>
 #include "panel_button_map.h"
+#include "pins.h"
 
 namespace firefly {
 
@@ -9,17 +11,15 @@ namespace firefly {
 // Keep PWM, gamma, and fade behavior local, without its other device variants.
 class LedStripFade {
 public:
-    static constexpr uint16_t pwm_frequency = 20000;
-    static constexpr uint32_t update_interval_ms = 10;
-    static constexpr uint32_t fade_up_ms = 500;
-    static constexpr uint32_t fade_down_ms = 2000;
-    static constexpr uint32_t fade_brightness_ms = 300;
+    static constexpr uint16_t pwm_frequency = strip_pwm_frequency;
+    static constexpr uint32_t update_interval_ms = strip_update_interval_ms;
 
     void set(bool on, float brightness, bool brightness_changed, uint32_t now_ms) {
         tick(now_ms);
         target = on ? brightness : 0;
         const float difference = target - current;
-        // Brightness edits take 300 ms; on/off ramps use full-scale durations.
+        // Brightness edits use their configured duration; on/off ramps use
+        // full-scale durations.
         rate = brightness_changed ? difference / fade_brightness_ms :
                (difference >= 0 ? 100.0f / fade_up_ms : -100.0f / fade_down_ms);
         last_update_ms = now_ms;
@@ -37,7 +37,7 @@ public:
     }
 
     float level() const { return current; }
-    float duty() const { return std::pow(current / 100.0f, 2.8f) * 100.0f; }
+    float duty() const { return std::pow(current / 100.0f, strip_gamma) * 100.0f; }
 
 private:
     float current = 0;
@@ -70,18 +70,18 @@ public:
     }
 
 private:
-    static constexpr uint32_t radio_timeout_ms = 500;
+    static constexpr uint32_t radio_timeout_ms = ::radio_timeout_ms;
     struct State {
         bool down = false;
         uint32_t last_seen_ms = 0;
     };
-    State buttons[local_led_button_count];
+    std::array<State, local_led_button_count> buttons{};
 };
 
 // Active-low momentary button: one event on a debounced press, no release delay.
 class LedStripWiredButton {
 public:
-    static constexpr uint32_t debounce_ms = 20;
+    static constexpr uint32_t debounce_ms = wired_button_debounce_ms;
 
     bool isDown() const { return sampled && stable; }
 
@@ -110,8 +110,8 @@ private:
 // A HomeKit command, a later toggle, release, or RF timeout cancels eligibility.
 class LedStripOffHold {
 public:
-    static constexpr uint32_t hold_ms = 800;
-    static constexpr uint8_t hold_brightness = 30;
+    static constexpr uint32_t hold_ms = off_hold_ms;
+    static constexpr uint8_t hold_brightness = off_hold_brightness;
     static constexpr size_t wired_source = local_led_button_count;
 
     void begin(bool turning_off, size_t source, uint32_t now_ms) {
@@ -143,10 +143,9 @@ private:
 
 // RGB packet indications override this white idle display in main.cpp.
 inline uint8_t stripIndicatorWhite(float level) {
-    constexpr uint8_t white_max = 20;
     if (level <= 0) return 0;
     // Show logical brightness so dim levels remain visible on the small RGB LED.
-    return static_cast<uint8_t>(std::ceil(level * white_max / 100.0f));
+    return static_cast<uint8_t>(std::ceil(level * indicator_white_max / 100.0f));
 }
 
 }  // namespace firefly

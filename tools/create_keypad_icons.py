@@ -34,11 +34,19 @@ def rounded_rectangle(left, top, right, bottom, upper_radius, lower_radius):
     return points
 
 
+def direction_arrow(icon_name):
+    if icon_name.endswith("-up"):
+        return [(112, 41), (99, 61), (109, 61), (109, 103),
+                (115, 103), (115, 61), (125, 61)]
+    return [(112, 103), (99, 83), (109, 83), (109, 41),
+            (115, 41), (115, 83), (125, 83)]
+
+
 def icon_shapes(icon_name):
     # Each shape is an outer polygon followed by optional transparent holes.
     if icon_name.startswith("bunk-"):
         seat_shapes = []
-        for seat_left in [18, 76]:
+        for seat_left in [6, 60]:
             seat_right = seat_left + 34
             seat_contour = [(seat_left + 7, 66), (seat_right - 7, 66)]
             for segment_index in range(25):
@@ -54,12 +62,16 @@ def icon_shapes(icon_name):
             seat_shapes.append([seat_contour])
             seat_shapes.append([rounded_rectangle(seat_left + 1.7, 108, seat_right - 1.7, 117, 2, 2)])
         if icon_name == "bunk-up":
-            return [[rectangle(14, 29, 114, 35)]] + seat_shapes
+            return [
+                [rectangle(2, 29, 96, 35)],
+                [rectangle(2, 25, 8, 35)],
+                [rounded_rectangle(12, 25, 33, 29, 2, 1)],
+            ] + seat_shapes + [[direction_arrow(icon_name)]]
         return [
-            [rectangle(14, 42, 114, 58), rectangle(20, 48, 108, 52)],
-            [rectangle(14, 30, 20, 58)],
-            [rounded_rectangle(24, 35, 45, 42, 2, 1)],
-        ] + seat_shapes
+            [rectangle(2, 42, 96, 58), rectangle(8, 48, 90, 52)],
+            [rectangle(2, 30, 8, 58)],
+            [rounded_rectangle(12, 35, 33, 42, 2, 1)],
+        ] + seat_shapes + [[direction_arrow(icon_name)]]
     if icon_name == "upper-accent":
         return [
             [rectangle(15, 83, 113, 105), rectangle(21, 89, 107, 99)],
@@ -83,13 +95,7 @@ def icon_shapes(icon_name):
             [[(16, 84), (19, 79), (39, 90), (36, 95)]],
             [[(57, 84), (60, 79), (80, 90), (77, 95)]],
         ]
-    if icon_name.endswith("-up"):
-        arrow = [(112, 41), (99, 61), (109, 61), (109, 103),
-                 (115, 103), (115, 61), (125, 61)]
-    else:
-        arrow = [(112, 103), (99, 83), (109, 83), (109, 41),
-                 (115, 41), (115, 83), (125, 83)]
-    return shade_shapes + [[arrow]]
+    return shade_shapes + [[direction_arrow(icon_name)]]
 
 
 def svg_document(icon_name, color):

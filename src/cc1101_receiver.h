@@ -2,11 +2,7 @@
 
 #include <Arduino.h>
 #include "firefly_packet.h"
-
-// Initial estimate from SDR captures; assumes the module has a 26 MHz crystal.
-#ifndef FIREFLY_FREQUENCY_HZ
-#define FIREFLY_FREQUENCY_HZ 430995000UL
-#endif
+#include "pins.h"
 
 struct RadioPacket {
     uint8_t bytes[firefly::packet_length];

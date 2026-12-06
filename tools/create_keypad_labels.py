@@ -50,7 +50,7 @@ def main():
                              font=raster_font, fill="white", anchor="ls")
                 cursor += font["hmtx"][glyph_name][0] * font_scale
         icon_root = ElementTree.fromstring(svg_document(icon_name, "#ffffff"))
-        icon_paths = "\n".join(ElementTree.tostring(element, encoding="unicode")
+        icon_paths = "\n".join(ElementTree.tostring(element, encoding="unicode").strip()
                                for element in icon_root if element.tag.endswith("path"))
         document = ('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="240" '
                     'viewBox="0 0 200 240">\n'

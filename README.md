@@ -1,6 +1,6 @@
 # Firefly Buttons
 
-Use the unused buttons on an RV's wireless Firefly/Spyder keypads as Apple Home buttons. An ESP32-S3 and CC1101 radio listen for keypad messages, check their CRC, and expose selected buttons through HomeSpan. Kitchen button 6 and sofa button 3 toggle a locally driven Upper Accent LED strip on the first received press. Sofa buttons 5 and 6 send HomeKit events for shade up/down; double and long HomeKit presses can be enabled at compile time.
+Use the unused buttons on an RV's wireless Firefly/Spyder keypads as Apple Home buttons, with an optional locally driven LED strip. An ESP32-S3 and CC1101 radio listen for keypad messages, check their CRC, and expose selected buttons through HomeSpan. With the supplied configuration, kitchen button 6 and sofa button 3 toggle the Upper Accent LED strip on the first received press. Sofa buttons 5 and 6 send HomeKit events for shade up/down; double and long HomeKit presses can be enabled at compile time.
 
 This project started with a **2020 Thor Miramar 32.2**, a Firefly Gas Multiplex System V6, and battery-powered Spyder SSP-17 RF keypads identified as **BSSPZZFP4**. Blank spaces on these keypads have physical switches underneath and transmit messages when pressed. Your RV may have different panel IDs, blank positions, or a different radio protocol; discover those before configuring actions.
 
@@ -68,6 +68,10 @@ See the [TinyS3 pinout](graphics/pins_tinys3.jpg) and [CC1101 underside labels](
 
 `src/pins.h` also defines `led_drive_pin=8` and `toggle_button_pin=7`. Connect the active-low momentary button between GPIO7 and ground; firmware enables the internal pull-up and debounces presses for 20 ms. Holding it produces one toggle, and release rearms it. A button held during initialization must be released before it can toggle.
 
+Configure strip fade timing in `src/pins.h`: `fade_up_ms=500` and `fade_down_ms=2000` are full-scale on/off durations, and `fade_brightness_ms=300` is the duration for HomeKit brightness changes. All values are in milliseconds.
+
+Set `led_drive_pin = -1` to disable the local strip. This omits the Upper Accent HomeKit accessory and skips PWM and wired-button GPIO setup. `toggle_button_pin` is ignored entirely: its GPIO is neither configured nor read. Local RF mappings are then inactive and do not receive mapped RGB indicator colors; HomeKit button mappings still work. To keep the strip but remove its RF controls, use an empty local mapping as described in section 5.
+
 GPIO8 supplies 20 kHz PWM to the gate circuit of a 3.3 V logic-compatible N-channel MOSFET. Use a gate resistor and gate-to-source pull-down, connect source to ground and drain to the strip's negative lead, and connect the strip's positive lead to its 12 V supply. The TinyS3, MOSFET source, and 12 V supply negative share ground. Power the TinyS3 through its normal regulated input. The strip output starts off at boot.
 
 The integrated code comes from the Home-LED v0.5 `TINYS3` + `PNGXPRS_UPPER_LED` single-channel LED path. All needed source is in this repository; no other project is needed to build. It retains gamma 2.8, 500 ms full-scale fade up, 2000 ms full-scale fade down, and 300 ms brightness adjustments. Local toggles begin the fade at the next 10 ms update; they do not wait for release, a gesture window, or an Apple Home shortcut. Every panel or wired-button turn-on targets 100% brightness, including after a 30% hold followed by off; it does not restore the previous on level. Apple Home can set a dimmer brightness. Fades run cooperatively on the receiver loop without delays or a second task; synchronous HomeSpan work can still stall that loop.
@@ -91,7 +95,7 @@ The firmware flashes the RGB LED purple ten times, initializes HomeSpan and the 
   UNKNOWN panel=EAF958 button=1 SHORT_RELEASE
 ```
 
-Here `EAF958` is the three-byte RF panel ID. This is an example from the sofa panel; use the six hexadecimal digits from your own log. Repeat several times, then test another panel to establish which ID belongs to which location. `UNKNOWN` means the ID has no friendly name in `panel_ids.h`; it does not mean the packet is invalid.
+Here `EAF958` is the three-byte RF panel ID. This is an example from the sofa panel; use the six hexadecimal digits from your own log. Repeat several times, then test another panel to establish which ID belongs to which location. `UNKNOWN` means the ID has no friendly name in `panel_defs.h`; it does not mean the packet is invalid.
 
 Raw button messages have this observed structure:
 
@@ -119,9 +123,50 @@ These numbers do not establish a physical grid order. If your intended blank log
 
 ## 5. Configure your IDs and HomeKit buttons
 
-Edit [src/panel_ids.h](src/panel_ids.h) to replace the example IDs with your discovered IDs. Rename the constants and `panelName()` strings to match your panel locations if needed. For more panels, add a unique constant and a `panelName()` case for each. Update references in the mapping file when renaming constants.
+All firmware user settings live in two headers: [src/pins.h](src/pins.h) contains hardware and timing settings, and [src/panel_defs.h](src/panel_defs.h) contains panel definitions and HomeKit identity/options. Edit these files, rebuild, and upload after changing the configuration. `led_strip_enabled` and mapping counts are calculated automatically.
 
-Configure the two separate arrays in [src/panel_button_map.h](src/panel_button_map.h). Each entry contains only a panel ID and button mask. Names are generated from `panelName()` and the captured mask-to-button-number table, for example `SOFA Button 5`:
+### Hardware and behavior: `src/pins.h`
+
+These are the supplied settings; all timing values are in milliseconds unless stated otherwise.
+
+| Settings | Current values | Purpose |
+| --- | --- | --- |
+| `cc1101_cs_pin`, `cc1101_gdo0_pin`, `cc1101_miso_pin`, `cc1101_mosi_pin`, `cc1101_sck_pin` | `21`, `5`, `4`, `3`, `1` | CC1101 wiring |
+| `FIREFLY_FREQUENCY_HZ` | `430995000UL` | Receiver center frequency in Hz; also supports a `-D` override |
+| `led_drive_pin`, `toggle_button_pin` | `8`, `7` | Strip PWM and active-low wired button; strip pin `-1` disables both |
+| `fade_up_ms`, `fade_down_ms`, `fade_brightness_ms` | `500`, `2000`, `300` | Full-scale on/off fades and HomeKit brightness-change duration |
+| `strip_pwm_frequency`, `strip_update_interval_ms`, `strip_gamma` | `20000` Hz, `10`, `2.8` | PWM frequency, minimum fade update interval, and output gamma |
+| `wired_button_debounce_ms` | `20` | Wired-button press debounce |
+| `off_hold_ms`, `off_hold_brightness` | `800`, `30` percent | Hold an off press longer than this threshold to select the dim level |
+| `radio_timeout_ms` | `500` | Shared RF continuity timeout for local controls, HomeKit gestures, and button indication |
+| `double_press_ms` | `350` | Double-tap window in extended HomeKit mode |
+| `led_brightness`, `indicator_white_max` | `0x01`, `0x80` (128) | RGB button/startup/heartbeat channel level and maximum white strip-indicator level |
+| `startup_flash_count`, `startup_flash_ms` | `10`, `100` | Purple startup flash count and duration of each on/off phase |
+| `off_flash_period_ms`, `off_flash_duration_ms` | `3000`, `30` | Idle yellow heartbeat period and on-time |
+| `receiver_retry_ms`, `status_interval_ms` | `3000`, `10000` | Radio initialization retry and serial counter intervals |
+
+### Panel definitions and HomeKit identity: `src/panel_defs.h`
+
+Panel IDs, their `panelName()` display strings, both mapping lists, and the following HomeKit settings are defined here:
+
+| Setting | Current value |
+| --- | --- |
+| `homekit_bridge_name` | `Firefly Bridge` |
+| `homekit_bridge_model` | `TinyS3 CC1101 Bridge` |
+| `homekit_buttons_name` | `Firefly Buttons` |
+| `homekit_buttons_model` | `Firefly RF Buttons` |
+| `led_strip_name` | `Upper Accent` |
+| `led_strip_model` | `TinyS3 PWM LED Controller` |
+| `homekit_manufacturer` | `Ubillos Designs` |
+| `FIREFLY_HOMEKIT_EXTENDED_PRESSES` | `0` (single-only); `1` enables double and long presses |
+
+Names and model strings are used when constructing the HomeKit accessories; the strip name also appears in strip serial messages. Wi-Fi credentials and the pairing code are configured through HomeSpan's serial CLI and stored in NVS.
+
+### Map your panels
+
+Edit [src/panel_defs.h](src/panel_defs.h) to replace the example IDs with your discovered IDs. Rename the constants and `panelName()` strings in the same file to match your panel locations if needed. For more panels, add a unique constant and a `panelName()` case for each. Update mapping references when renaming constants.
+
+Configure the two separate arrays in [src/panel_defs.h](src/panel_defs.h). Each entry contains only a panel ID and button mask. Names are generated from `panelName()` and the captured mask-to-button-number table, for example `SOFA Button 5`:
 
 - `local_led_buttons[]` contains immediate local strip controls. These entries never create HomeKit button services. The project uses kitchen 6 and sofa 3.
 - `homekit_buttons[]` contains only controls exposed as HomeKit buttons. The project uses sofa 5 for shade up and sofa 6 for shade down.
@@ -129,10 +174,10 @@ Configure the two separate arrays in [src/panel_button_map.h](src/panel_button_m
 For example, after replacing the example panel IDs with your discovered IDs:
 
 ```cpp
-constexpr PanelButtonMapping local_led_buttons[] = {
+constexpr std::array<PanelButtonMapping, 2> local_led_buttons = {{
     {kitchen_panel_id, button_6_id},
     {sofa_panel_id, button_3_id},
-};
+}};
 
 constexpr PanelButtonMapping homekit_buttons[] = {
     {sofa_panel_id, button_5_id},
@@ -140,7 +185,15 @@ constexpr PanelButtonMapping homekit_buttons[] = {
 };
 ```
 
-Replace these entries with your desired set; do not leave the project's mappings active accidentally. Use one entry per panel/mask pair and retain at least one entry in each array. `local_led_button_count` and `homekit_button_count` follow their respective array sizes. Both lists contribute to the mapped RF indicator colors.
+Replace these entries with your desired set; do not leave the project's mappings active accidentally. Use one entry per panel/mask pair and update the local `std::array` size to match. Retain at least one entry in the HomeKit array. `local_led_button_count` and `homekit_button_count` follow their respective array sizes. HomeKit mappings always contribute to the mapped RF indicator colors; local mappings contribute only while the strip is enabled.
+
+For a strip controlled only through Apple Home and the wired button, replace the local array with:
+
+```cpp
+constexpr std::array<PanelButtonMapping, 0> local_led_buttons = {};
+```
+
+This sets `local_led_button_count` to zero without removing the strip accessory, as long as `led_drive_pin` remains enabled.
 
 Only `homekit_buttons[]` order determines HomeKit's persistent `ServiceLabelIndex`, beginning at 1. Finalize this order before pairing and keep it stable afterward. The current shade indices are 1 and 2; earlier firmware advertised them as 3 and 4 alongside two unused local slots. The shade event characteristic IIDs remain 17 and 21; the removed local services are not advertised. After this update, verify both shade actions and the new button labels. If Apple Home retains stale buttons or assignments, remove and re-pair Firefly Bridge. The local LED buttons should not appear as programmable buttons.
 
@@ -150,9 +203,9 @@ Rebuild and upload. Confirm local LED presses produce `Upper Accent` output, and
 
 In the 115200-baud serial monitor, enter `W` followed by Return and follow HomeSpan's Wi-Fi prompts. Credentials are stored in device NVS, not source files. The initial pairing code is **466-37-726**; HomeSpan's serial command `S <eight digits>` changes it.
 
-Pair **Firefly Bridge** in Apple Home. It contains a **Firefly Buttons** accessory with two shade buttons and a separate **Upper Accent** light accessory, which controls the local strip including brightness. When upgrading from the earlier standalone accessory, remove it from Apple Home and re-pair with this bridge firmware. Assign sofa button 5 (HomeKit button 1) to shade up and sofa button 6 (HomeKit button 2) to shade down. If upgrading from the four-button bridge layout, verify/reassign these actions and re-pair if Apple Home shows stale entries. Replace scenes or automations targeting the old separate LED module with the new Upper Accent light. Kitchen 6 and sofa 3 need no HomeKit button actions.
+Pair **Firefly Bridge** in Apple Home (or the bridge name configured in `panel_defs.h`). With the supplied settings it contains a **Firefly Buttons** accessory with two shade buttons and a separate **Upper Accent** light accessory, which controls the local strip including brightness. The light accessory is omitted when `led_drive_pin == -1`. When upgrading from the earlier standalone accessory, remove it from Apple Home and re-pair with this bridge firmware. Assign sofa button 5 (HomeKit button 1) to shade up and sofa button 6 (HomeKit button 2) to shade down. If upgrading from the four-button bridge layout, verify/reassign these actions and re-pair if Apple Home shows stale entries. Replace scenes or automations targeting the old separate LED module with the new Upper Accent light. Kitchen 6 and sofa 3 need no HomeKit button actions.
 
-By default, `FIREFLY_HOMEKIT_EXTENDED_PRESSES` is `0` in `src/homekit_config.h`. HomeKit is told that only SINGLE is supported. SINGLE fires on the first received press frame, without waiting for release or the 350 ms double-tap window. Repeated press/hold frames and release frames do not produce additional events; two taps produce two SINGLE events. Holding a button produces one SINGLE on press.
+By default, `FIREFLY_HOMEKIT_EXTENDED_PRESSES` is `0` in `src/panel_defs.h`. HomeKit is told that only SINGLE is supported. SINGLE fires on the first received press frame, without waiting for release or the 350 ms double-tap window. Repeated press/hold frames and release frames do not produce additional events; two taps produce two SINGLE events. Holding a button produces one SINGLE on press.
 
 Set the define to `1` in that header, or add `-DFIREFLY_HOMEKIT_EXTENDED_PRESSES=1` to PlatformIO `build_flags`, to enable all three gestures. Rebuild and upload after changing it.
 
@@ -184,9 +237,9 @@ The proposed panel artwork includes shade and bunk imagery. Shade control remain
 
 ## 7. Verify operation in your RV
 
-Test kitchen 6, sofa 3, and the wired button with Wi-Fi/Home hub unavailable as well as connected: each press should toggle Upper Accent once and repeated/held frames should not toggle again. Check power and brightness control in Apple Home and fading after rapid on/off reversals. Then test sofa 5/6 against the shade; default single-only mode should fire once on press. If extended presses are enabled, also verify double and long events. Confirm the serial event, the HomeKit button number, and the resulting Home action. Also test every original labeled button to ensure it still performs its original function and does not trigger an unintended HomeKit action. Test at the final receiver location with Wi-Fi connected.
+For the supplied mappings, test kitchen 6, sofa 3, and the wired button with Wi-Fi/Home hub unavailable as well as connected: each press should toggle Upper Accent once and repeated/held frames should not toggle again. Check power and brightness control in Apple Home and fading after rapid on/off reversals. With an empty local map, verify that panel presses leave the strip unchanged while Apple Home and the wired button still control it. With `led_drive_pin == -1`, verify that no strip accessory appears and the wired button has no effect. Then test sofa 5/6 against the shade; default single-only mode should fire once on press. If extended presses are enabled, also verify double and long events. Confirm the serial event, the HomeKit button number, and the resulting Home action. Also test every original labeled button to ensure it still performs its original function and does not trigger an unintended HomeKit action. Test at the final receiver location with Wi-Fi connected.
 
-The onboard RGB indications remain green for mapped presses (including the local LED controls), cyan for mapped holds, and blue for unmapped presses/holds. These colors take priority and remain at channel level `0x01`. When no RF button indication is active, the LED displays the strip's current fading logical brightness in white, scaled to a maximum channel value of 20 (`stripIndicatorWhite()` in `src/led_strip_logic.h`). When the strip has finished fading off, the onboard LED flashes yellow for 30 ms every three seconds at channel level `0x01`. This nonblocking off indication has the lowest priority; any RF button color or strip brightness display overrides it. A 500 ms RF gap or an offline receiver clears the button color and reveals the white display. Physical colors and the new strip output still need hardware confirmation.
+The onboard RGB indications are green for mapped presses (including enabled local LED controls), cyan for mapped holds, and blue for unmapped presses/holds. These colors take priority and use `led_brightness` (currently `0x01`). When no RF button indication is active, the LED displays the enabled strip's current fading logical brightness in white, scaled to `indicator_white_max` (currently `0x80`, or 128). When no button or strip brightness indication is active, it flashes yellow according to `off_flash_duration_ms` and `off_flash_period_ms` (currently 30 ms every three seconds). This heartbeat also runs when the strip is disabled. An RF gap exceeding `radio_timeout_ms` or an offline receiver clears the button color. All these settings live in `pins.h`; `stripIndicatorWhite()` in `led_strip_logic.h` performs the white scaling. Physical colors and the new strip output still need hardware confirmation.
 
 Counters print every ten seconds. Repeated valid frames increase `valid` even when event logs are suppressed. Persistent invalid packets, recoveries, or missing events warrant checking wiring, power, antenna placement, and radio settings. A reception gap over 500 ms can clear gesture state, losing or repeating an event.
 
@@ -206,7 +259,7 @@ First distinguish a radio initialization failure from a listening receiver that 
 
 The project's **431.06 MHz** capture filenames describe the SDR tuning frequency. They are not a measured modem center. Capture analysis suggested an FSK midpoint near **430.995 MHz**, where the CC1101 subsequently received valid packets. Do not use the older, unverified 315 MHz assumption to choose hardware.
 
-For compatible panels, the implemented settings are 2-FSK, 39.871 kbit/s, 57.129 kHz deviation, 270.833 kHz receive bandwidth, sync `0x2DD4`, and fixed 11-byte post-sync packets. Native radio CRC, whitening, and Manchester encoding are disabled; the captured CRC is checked in software. Frequency can be overridden in the existing PlatformIO environment, for example:
+For compatible panels, the implemented settings are 2-FSK, 39.871 kbit/s, 57.129 kHz deviation, 270.833 kHz receive bandwidth, sync `0x2DD4`, and fixed 11-byte post-sync packets. Native radio CRC, whitening, and Manchester encoding are disabled; the captured CRC is checked in software. Set `FIREFLY_FREQUENCY_HZ` in `src/pins.h` to adjust the center frequency, or override it in the existing PlatformIO environment, for example:
 
 ```ini
 build_flags =
@@ -227,9 +280,9 @@ The [captured button map](captures/panel1-button-map.json) contains messages and
 
 | File | Purpose |
 | --- | --- |
-| `src/pins.h` | Receiver, MOSFET output, and wired button wiring |
-| `src/panel_ids.h` | Panel IDs and display names |
-| `src/panel_button_map.h` | Separate local LED and HomeKit panel button lists, generated names, and HomeKit service order |
+| `src/pins.h` | Hardware, RF frequency, strip behavior, gesture timing, and RGB/status settings |
+| `src/panel_defs.h` | Panel IDs/names, local and HomeKit mappings, accessory names/models/manufacturer, and gesture mode |
+| `src/panel_button_map.h` | Derived mapping counts, generated button names, and mapped masks |
 | `src/led_strip_logic.h` | Local RF press routing, PWM fade math, white indicator scale, and wired debounce |
 | `src/led_strip.cpp` | Upper Accent HomeKit light, PWM output, and wired button |
 | `src/firefly_packet.h` | Packet format, CRC, and mask names |
@@ -238,9 +291,11 @@ The [captured button map](captures/panel1-button-map.json) contains messages and
 | `src/cc1101_receiver.cpp` | Radio configuration and packet reception |
 | `src/main.cpp` | Serial discovery, LED feedback, and main loop |
 
-The native tests cover the project's original panels, two local LED mappings, and two HomeKit shade mappings. Their fixed panel IDs, expected names, selected buttons, and capture replay expectations must be updated if you customize those values. They do not test RF reception or HomeKit delivery. Build the firmware after configuration changes; use adapted native tests when changing decoding or gesture logic.
+`panel_button_map.h` calculates mapping counts, button names, and active mapped masks from the configuration. `firefly_packet.h` contains the captured protocol and has no panel-configuration dependency. The former `panel_ids.h` and `homekit_config.h` files have been removed; their definitions now live in `panel_defs.h`.
 
-For the unmodified project configuration, run:
+The native tests cover the project's original panels, two local LED mappings, and two HomeKit shade mappings. Their fixed panel IDs, expected names, selected buttons, timing/brightness expectations, and capture replay expectations must be updated if you customize those values. In particular, the existing white-indicator assertions in `check_led_strip.cpp` use the earlier maximum of 20; update those expectations for the current `indicator_white_max=0x80` before running that test. They do not test RF reception or HomeKit delivery. Build the firmware after configuration changes; use adapted native tests when changing decoding or gesture logic.
+
+Run the native checks below after aligning their expected values with your configuration:
 
 ```sh
 clang++ -std=c++17 -Wall -Wextra -Werror -Isrc test/check_packet_decoder.cpp -o /tmp/check_firefly_packets
@@ -249,7 +304,10 @@ clang++ -std=c++17 -Wall -Wextra -Werror -Isrc test/check_homekit_buttons.cpp -o
 /tmp/check_firefly_homekit </dev/null
 clang++ -std=c++17 -Wall -Wextra -Werror -Isrc test/check_led_strip.cpp -o /tmp/check_firefly_led
 /tmp/check_firefly_led </dev/null
+python3 test/check_optional_led_config.py
 ```
+
+The optional-strip check compiles and runs isolated configurations for an enabled/disabled strip with zero/two local RF inputs, including mapped RGB masks, RF repeat suppression, the wired hold source, and shade events.
 
 The integrated regression replays 917 captured frames: six local LED toggles from kitchen button 6, no HomeKit shade events from those recordings, and no extra local toggles from other buttons/status packets. Synthetic scenarios exercise the sofa local control and both shade mappings in single-only and extended modes. The one-frame command above is a decoder smoke check; running the gesture test without stdin exercises its built-in scenarios without replaying capture files.
 

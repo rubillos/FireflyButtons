@@ -12,15 +12,16 @@ firefly::LedStripWiredButton wired_button;
 struct UpperAccent : Service::LightBulb {
     SpanCharacteristic *on = new Characteristic::On(false);
     SpanCharacteristic *brightness = new Characteristic::Brightness(100);
-    LedPin output{led_drive_pin, 0, firefly::LedStripFade::pwm_frequency};
+    // UpperAccent is only constructed when led_strip_enabled is true.
+    LedPin output{static_cast<uint8_t>(led_drive_pin), 0, firefly::LedStripFade::pwm_frequency};
     firefly::LedStripFade fade;
     firefly::LedStripOffHold off_hold;
     float last_duty = 0;
 
     UpperAccent() {
-        new Characteristic::Name("Upper Accent");
+        new Characteristic::Name(firefly::led_strip_name);
         brightness->setRange(0, 100, 1);
-        if (!output) Serial.println("ERROR: Upper Accent PWM initialization failed.");
+        if (!output) Serial.printf("ERROR: %s PWM initialization failed.\n", firefly::led_strip_name);
     }
 
     boolean update() override {
@@ -43,7 +44,7 @@ struct UpperAccent : Service::LightBulb {
             // also avoids dipping off first when starting from a dim level.
             fade.set(true, off_hold.pendingTarget(fade.level()), false, now_ms);
         }
-        Serial.printf("  Upper Accent %s source=%s brightness=%d%%\n",
+        Serial.printf("  %s %s source=%s brightness=%d%%\n", firefly::led_strip_name,
                       next_on ? "ON" : "OFF", source, brightness->getVal<int>());
     }
 
@@ -60,7 +61,8 @@ struct UpperAccent : Service::LightBulb {
             on->setVal(true);
             // Continue toward 30% at the normal fade rate instead of going to 0.
             fade.set(true, firefly::LedStripOffHold::hold_brightness, false, now_ms);
-            Serial.println("  Upper Accent HOLD: stopping fade at 30%.");
+            Serial.printf("  %s HOLD: stopping fade at %u%%.\n", firefly::led_strip_name,
+                          static_cast<unsigned>(firefly::LedStripOffHold::hold_brightness));
         }
         fade.tick(now_ms);
         const float duty = fade.duty();
@@ -75,6 +77,7 @@ UpperAccent *strip = nullptr;
 }  // namespace
 
 void initializeLedStripPins() {
+    if constexpr (!led_strip_enabled) return;
     // Hold the MOSFET off before the startup flashes and HomeSpan initialization.
     digitalWrite(led_drive_pin, LOW);
     pinMode(led_drive_pin, OUTPUT);
@@ -83,10 +86,11 @@ void initializeLedStripPins() {
 }
 
 void createLedStripService() {
+    if constexpr (!led_strip_enabled) return;
     // The caller creates the light's bridged accessory and information service.
     strip = new UpperAccent();
-    Serial.printf("Upper Accent: MOSFET PWM GPIO%u, active-low toggle button GPIO%u.\n",
-                  led_drive_pin, toggle_button_pin);
+    Serial.printf("%s: MOSFET PWM GPIO%d, active-low toggle button GPIO%u.\n",
+                  firefly::led_strip_name, led_drive_pin, toggle_button_pin);
 }
 
 void handleLedStripPacket(const firefly::Packet &packet) {
@@ -99,6 +103,7 @@ void handleLedStripPacket(const firefly::Packet &packet) {
 }
 
 void pollLedStrip() {
+    if constexpr (!led_strip_enabled) return;
     if (!strip) return;
     if (wired_button.update(digitalRead(toggle_button_pin) == LOW, millis())) {
         strip->toggle("wired button", firefly::LedStripOffHold::wired_source);

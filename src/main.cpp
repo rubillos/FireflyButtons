@@ -25,24 +25,21 @@ struct PanelState {
 };
 PanelState panels[8];
 
-constexpr uint8_t led_brightness = 0x01;
 enum class ButtonLedState { off, non_homekit, pressed, held };
 ButtonLedState button_led_state = ButtonLedState::off;
 uint8_t button_led_white = 0;
 bool button_led_yellow = false;
-constexpr uint32_t off_flash_period_ms = 3000;
-constexpr uint32_t off_flash_duration_ms = 30;
 
 void flashStartupLed() {
     pinMode(RGB_PWR, OUTPUT);
     digitalWrite(RGB_PWR, HIGH);
     delay(1);
     rgbLedWrite(RGB_BUILTIN, 0, 0, 0);
-    for (uint8_t flash_index = 0; flash_index < 10; ++flash_index) {
+    for (uint8_t flash_index = 0; flash_index < startup_flash_count; ++flash_index) {
         rgbLedWrite(RGB_BUILTIN, led_brightness, 0, led_brightness);
-        delay(100);
+        delay(startup_flash_ms);
         rgbLedWrite(RGB_BUILTIN, 0, 0, 0);
-        delay(100);
+        delay(startup_flash_ms);
     }
 }
 
@@ -52,7 +49,7 @@ void updateButtonLed() {
     if (radio_ready) {
         for (const PanelState &panel : panels) {
             // Clear stale indications if a release packet is lost.
-            if (!panel.used || now_ms - panel.last_seen_ms > 500) continue;
+            if (!panel.used || now_ms - panel.last_seen_ms > radio_timeout_ms) continue;
             const uint8_t mapped_mask = firefly::mappedButtonMask(panel.panel_id);
             // Mapped holds take priority over mapped presses and unmapped buttons.
             if (panel.data[1] & mapped_mask) {
@@ -151,7 +148,7 @@ void handlePacket(const RadioPacket &raw) {
         }
         *previous = PanelState{};
     }
-    if (!previous->used || millis() - previous->last_seen_ms > 500) {
+    if (!previous->used || millis() - previous->last_seen_ms > radio_timeout_ms) {
         memset(previous->data, 0, sizeof(previous->data));
     }
     const bool changed = memcmp(previous->data, packet.data, sizeof(packet.data)) != 0;
@@ -204,7 +201,7 @@ void setup() {
 void loop() {
     pollLedStrip();
     if (!radio_ready) {
-        if (millis() - last_retry_ms >= 3000) startReceiver();
+        if (millis() - last_retry_ms >= receiver_retry_ms) startReceiver();
     } else {
         RadioPacket packet;
         switch (receiver.poll(packet)) {
@@ -221,7 +218,7 @@ void loop() {
     pollLedStrip();
     updateButtonLed();
     pollHomeKit();
-    if (millis() - last_summary_ms >= 10000) {
+    if (millis() - last_summary_ms >= status_interval_ms) {
         last_summary_ms = millis();
         Serial.printf("Receiver=%s valid=%lu invalid=%lu recoveries=%lu\n",
                       radio_ready ? "listening" : "offline",

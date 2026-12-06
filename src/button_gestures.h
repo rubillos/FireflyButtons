@@ -2,7 +2,7 @@
 
 #include "firefly_packet.h"
 #include "panel_button_map.h"
-#include "homekit_config.h"
+#include "pins.h"
 
 namespace firefly {
 
@@ -11,8 +11,8 @@ enum class SwitchEvent : uint8_t { single_press = 0, double_press = 1, long_pres
 
 class ButtonGesture {
 public:
-    static constexpr uint32_t double_press_ms = 350;
-    static constexpr uint32_t radio_timeout_ms = 500;
+    static constexpr uint32_t double_press_ms = ::double_press_ms;
+    static constexpr uint32_t radio_timeout_ms = ::radio_timeout_ms;
 
     template <typename Emit>
     void tick(uint32_t now_ms, Emit emit) {

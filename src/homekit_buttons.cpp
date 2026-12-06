@@ -4,6 +4,7 @@
 #include <HomeSpan.h>
 #include "button_gestures.h"
 #include "led_strip.h"
+#include "pins.h"
 
 namespace {
 // Uses the StatelessProgrammableSwitch/ServiceLabelIndex pattern from:
@@ -41,7 +42,7 @@ void createAccessory(uint32_t accessory_id, const char *name, const char *model,
     new Service::AccessoryInformation();
     new Characteristic::Identify();
     new Characteristic::Name(name);
-    new Characteristic::Manufacturer("DIY");
+    new Characteristic::Manufacturer(firefly::homekit_manufacturer);
     new Characteristic::Model(model);
     char serial_number[32];
     snprintf(serial_number, sizeof(serial_number), "%012llX-%s",
@@ -87,21 +88,24 @@ void beginHomeKit() {
 
     // Keep HomeSpan on this loop/thread and leave the RGB LED under RF control.
     // WiFi credentials and pairing codes are configured via HomeSpan's serial CLI.
-    homeSpan.begin(Category::Bridges, "Firefly Bridge");
+    homeSpan.begin(Category::Bridges, firefly::homekit_bridge_name);
     // A bridge's first accessory contains only AccessoryInformation.
-    createAccessory(1, "Firefly Bridge", "TinyS3 CC1101 Bridge", "bridge");
+    createAccessory(1, firefly::homekit_bridge_name, firefly::homekit_bridge_model, "bridge");
 
-    createAccessory(2, "Firefly Buttons", "Firefly RF Buttons", "buttons");
+    createAccessory(2, firefly::homekit_buttons_name, firefly::homekit_buttons_model, "buttons");
     // Leave the removed local services' IIDs unused so shade characteristics
     // retain their previous IDs (events 17 and 21) without exposing local buttons.
     homeSpan.resetIID(16);
     for (size_t index = 0; index < firefly::homekit_button_count; ++index) {
         services[index] = new RfProgrammableButton(index, firefly::homekit_buttons[index]);
     }
-    createAccessory(3, "Upper Accent", "TinyS3 PWM LED Controller", "led");
-    createLedStripService();
-    Serial.printf("HomeKit: Firefly Bridge with %u programmable buttons and Upper Accent; enter W to configure WiFi.\n",
-                  static_cast<unsigned>(firefly::homekit_button_count));
+    if constexpr (led_strip_enabled) {
+        createAccessory(3, firefly::led_strip_name, firefly::led_strip_model, "led");
+        createLedStripService();
+    }
+    Serial.printf("HomeKit: %s with %u programmable buttons%s%s; enter W to configure WiFi.\n",
+                  firefly::homekit_bridge_name, static_cast<unsigned>(firefly::homekit_button_count),
+                  led_strip_enabled ? " and " : "", led_strip_enabled ? firefly::led_strip_name : "");
 }
 
 void handleHomeKitPacket(const firefly::Packet &packet) {

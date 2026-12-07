@@ -25,10 +25,11 @@ struct PanelState {
 };
 PanelState panels[8];
 
-enum class ButtonLedState { off, non_homekit, pressed, held };
+enum class ButtonLedState { off, non_homekit, pressed, held, receiver_error };
 ButtonLedState button_led_state = ButtonLedState::off;
 uint8_t button_led_white = 0;
 bool button_led_yellow = false;
+bool button_led_red = false;
 
 void flashStartupLed() {
     pinMode(RGB_PWR, OUTPUT);
@@ -44,7 +45,7 @@ void flashStartupLed() {
 }
 
 void updateButtonLed() {
-    ButtonLedState next_state = ButtonLedState::off;
+    ButtonLedState next_state = radio_ready ? ButtonLedState::off : ButtonLedState::receiver_error;
     const uint32_t now_ms = millis();
     if (radio_ready) {
         for (const PanelState &panel : panels) {
@@ -69,11 +70,14 @@ void updateButtonLed() {
     // needs the indicator. Keep the timer nonblocking for radio reception.
     const bool next_yellow = next_state == ButtonLedState::off && next_white == 0 &&
                              now_ms % off_flash_period_ms < off_flash_duration_ms;
+    const bool next_red = next_state == ButtonLedState::receiver_error &&
+                          now_ms % receiver_error_flash_period_ms < receiver_error_flash_duration_ms;
     if (next_state == button_led_state && next_white == button_led_white &&
-        next_yellow == button_led_yellow) return;
+        next_yellow == button_led_yellow && next_red == button_led_red) return;
     button_led_state = next_state;
     button_led_white = next_white;
     button_led_yellow = next_yellow;
+    button_led_red = next_red;
     switch (button_led_state) {
         case ButtonLedState::off:
             if (next_yellow) {
@@ -90,6 +94,9 @@ void updateButtonLed() {
             break;
         case ButtonLedState::non_homekit:
             rgbLedWrite(RGB_BUILTIN, 0, 0, led_brightness);
+            break;
+        case ButtonLedState::receiver_error:
+            rgbLedWrite(RGB_BUILTIN, next_red ? receiver_error_brightness : 0, 0, 0);
             break;
     }
 }

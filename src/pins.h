@@ -2,11 +2,11 @@
 
 #include <stdint.h>
 
-constexpr uint8_t cc1101_cs_pin = 21;
-constexpr uint8_t cc1101_gdo0_pin = 5;
-constexpr uint8_t cc1101_miso_pin = 4;
-constexpr uint8_t cc1101_mosi_pin = 3;
-constexpr uint8_t cc1101_sck_pin = 1;
+constexpr uint8_t cc1101_cs_pin = 0;
+constexpr uint8_t cc1101_gdo0_pin = 21;
+constexpr uint8_t cc1101_miso_pin = 5;
+constexpr uint8_t cc1101_mosi_pin = 4;
+constexpr uint8_t cc1101_sck_pin = 2;
 
 // Initial estimate from SDR captures; assumes a 26 MHz module crystal.
 #ifndef FIREFLY_FREQUENCY_HZ
@@ -14,10 +14,12 @@ constexpr uint8_t cc1101_sck_pin = 1;
 #endif
 
 // Set to -1 to omit the local strip and its HomeKit accessory.
-constexpr int8_t led_drive_pin = 8;
+constexpr int8_t led_drive_pin = 1;
 constexpr bool led_strip_enabled = led_drive_pin != -1;
 // Ignored entirely when led_drive_pin is -1.
-constexpr uint8_t toggle_button_pin = 7;
+constexpr uint8_t toggle_button_pin = 35;
+// Other side of the momentary switch; driven low during startup.
+constexpr uint8_t toggle_button_gnd_pin = 37;
 
 // Full-scale on/off fade times and duration of HomeKit brightness changes.
 constexpr uint32_t fade_up_ms = 500;
@@ -42,6 +44,9 @@ constexpr uint8_t startup_flash_count = 10;
 constexpr uint32_t startup_flash_ms = 100;
 constexpr uint32_t off_flash_period_ms = 3000;
 constexpr uint32_t off_flash_duration_ms = 30;
+constexpr uint8_t receiver_error_brightness = 0x08;
+constexpr uint32_t receiver_error_flash_period_ms = 1000;
+constexpr uint32_t receiver_error_flash_duration_ms = 30;
 
 constexpr uint32_t receiver_retry_ms = 3000;
 constexpr uint32_t status_interval_ms = 10000;
@@ -52,3 +57,6 @@ static_assert(strip_pwm_frequency > 0 && strip_gamma > 0 && off_hold_brightness 
               "Invalid strip PWM, gamma, or hold brightness");
 static_assert(off_flash_period_ms > 0 && off_flash_duration_ms <= off_flash_period_ms,
               "Invalid off heartbeat timing");
+static_assert(receiver_error_flash_period_ms > 0 &&
+              receiver_error_flash_duration_ms <= receiver_error_flash_period_ms,
+              "Invalid receiver error heartbeat timing");

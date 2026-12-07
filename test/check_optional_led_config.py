@@ -1,6 +1,7 @@
 """Compile/run local mapping checks with the strip enabled/disabled and 0/2 RF inputs."""
 
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -59,9 +60,10 @@ def check_configuration(enabled, inputs):
         fixture = Path(directory)
         shutil.copytree(ROOT / "src", fixture / "src")
         pins = fixture / "src/pins.h"
-        pins.write_text(pins.read_text().replace(
-            "constexpr int8_t led_drive_pin = 8;",
-            f"constexpr int8_t led_drive_pin = {8 if enabled else -1};"))
+        pins.write_text(re.sub(
+            r"constexpr int8_t led_drive_pin = -?\d+;",
+            f"constexpr int8_t led_drive_pin = {1 if enabled else -1};",
+            pins.read_text()))
         if inputs == 0:
             definitions = fixture / "src/panel_defs.h"
             original = definitions.read_text()

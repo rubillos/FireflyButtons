@@ -81,6 +81,8 @@ void initializeLedStripPins() {
     // Hold the MOSFET off before the startup flashes and HomeSpan initialization.
     digitalWrite(led_drive_pin, LOW);
     pinMode(led_drive_pin, OUTPUT);
+    digitalWrite(toggle_button_gnd_pin, LOW);
+    pinMode(toggle_button_gnd_pin, OUTPUT);
     pinMode(toggle_button_pin, INPUT_PULLUP);
     wired_button.begin(digitalRead(toggle_button_pin) == LOW, millis());
 }
@@ -89,8 +91,8 @@ void createLedStripService() {
     if constexpr (!led_strip_enabled) return;
     // The caller creates the light's bridged accessory and information service.
     strip = new UpperAccent();
-    Serial.printf("%s: MOSFET PWM GPIO%d, active-low toggle button GPIO%u.\n",
-                  firefly::led_strip_name, led_drive_pin, toggle_button_pin);
+    Serial.printf("%s: MOSFET PWM GPIO%d, active-low toggle button GPIO%u, switch ground GPIO%u.\n",
+                  firefly::led_strip_name, led_drive_pin, toggle_button_pin, toggle_button_gnd_pin);
 }
 
 void handleLedStripPacket(const firefly::Packet &packet) {

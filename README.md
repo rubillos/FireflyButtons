@@ -51,14 +51,14 @@ Use **3.3 V power and logic**. Match signals to your module's markings; header o
 | --- | --- |
 | VCC | 3V3 |
 | GND | GND |
-| CSN / CS | GPIO21 |
-| GDO0 | GPIO5 |
-| SO / MISO | GPIO4 |
-| SI / MOSI | GPIO3 |
-| SCK | GPIO1 |
+| CSN / CS | GPIO0 |
+| GDO0 | GPIO21 |
+| SO / MISO | GPIO5 |
+| SI / MOSI | GPIO4 |
+| SCK | GPIO2 |
 | GDO2 | Unconnected |
 
-The current CC1101 pin arrangement has been validated on hardware. The previous arrangement was CS=34, GDO0=9, MISO=8, MOSI=7, SCK=6; those old SPI pins conflict with the new LED/button pins. Set `src/pins.h` to match your actual wiring. GPIO3 is an ESP32-S3 strapping pin; the present MOSI connection assumes default eFuse settings. Other ESP32 boards also need changes to the board configuration and TinyS3-specific RGB LED code.
+The latest user-supplied arrangement is CS=0, GDO0=21, MISO=5, MOSI=4, SCK=2; hardware validation of this new mapping is pending. Previously validated mappings were CS=21, GDO0=5, MISO=4, MOSI=3, SCK=1 and CS=34, GDO0=9, MISO=8, MOSI=7, SCK=6. The oldest SPI pins conflict with the LED/button pins. Set `src/pins.h` to match your actual wiring. Other ESP32 boards also need changes to the board configuration and TinyS3-specific RGB LED code.
 
 ![CC1101 module with annotated header signals, component side](graphics/cc1101-top-pin-labels.png)
 
@@ -66,13 +66,13 @@ See the [TinyS3 pinout](graphics/pins_tinys3.jpg) and [CC1101 underside labels](
 
 ### LED strip and wired toggle button
 
-`src/pins.h` also defines `led_drive_pin=8` and `toggle_button_pin=7`. Connect the active-low momentary button between GPIO7 and ground; firmware enables the internal pull-up and debounces presses for 20 ms. Holding it produces one toggle, and release rearms it. A button held during initialization must be released before it can toggle.
+`src/pins.h` also defines `led_drive_pin=1`, `toggle_button_pin=35`, and `toggle_button_gnd_pin=37`. Connect the active-low momentary button between GPIO35 and GPIO37; firmware drives GPIO37 low as an output during startup, enables the input's internal pull-up, and debounces presses for 20 ms. Holding it produces one toggle, and release rearms it. A button held during initialization must be released before it can toggle.
 
 Configure strip fade timing in `src/pins.h`: `fade_up_ms=500` and `fade_down_ms=2000` are full-scale on/off durations, and `fade_brightness_ms=300` is the duration for HomeKit brightness changes. All values are in milliseconds.
 
-Set `led_drive_pin = -1` to disable the local strip. This omits the Upper Accent HomeKit accessory and skips PWM and wired-button GPIO setup. `toggle_button_pin` is ignored entirely: its GPIO is neither configured nor read. Local RF mappings are then inactive and do not receive mapped RGB indicator colors; HomeKit button mappings still work. To keep the strip but remove its RF controls, use an empty local mapping as described in section 5.
+Set `led_drive_pin = -1` to disable the local strip. This omits the Upper Accent HomeKit accessory and skips PWM and wired-button GPIO setup. `toggle_button_pin` and `toggle_button_gnd_pin` are ignored entirely: their GPIOs are neither configured nor read. Local RF mappings are then inactive and do not receive mapped RGB indicator colors; HomeKit button mappings still work. To keep the strip but remove its RF controls, use an empty local mapping as described in section 5.
 
-GPIO8 supplies 20 kHz PWM to the gate circuit of a 3.3 V logic-compatible N-channel MOSFET. Use a gate resistor and gate-to-source pull-down, connect source to ground and drain to the strip's negative lead, and connect the strip's positive lead to its 12 V supply. The TinyS3, MOSFET source, and 12 V supply negative share ground. Power the TinyS3 through its normal regulated input. The strip output starts off at boot.
+GPIO1 supplies 20 kHz PWM to the gate circuit of a 3.3 V logic-compatible N-channel MOSFET. Use a gate resistor and gate-to-source pull-down, connect source to ground and drain to the strip's negative lead, and connect the strip's positive lead to its 12 V supply. The TinyS3, MOSFET source, and 12 V supply negative share ground. Power the TinyS3 through its normal regulated input. The strip output starts off at boot.
 
 The integrated code comes from the Home-LED v0.5 `TINYS3` + `PNGXPRS_UPPER_LED` single-channel LED path. All needed source is in this repository; no other project is needed to build. It retains gamma 2.8, 500 ms full-scale fade up, 2000 ms full-scale fade down, and 300 ms brightness adjustments. Local toggles begin the fade at the next 10 ms update; they do not wait for release, a gesture window, or an Apple Home shortcut. Every panel or wired-button turn-on targets 100% brightness, including after a 30% hold followed by off; it does not restore the previous on level. Apple Home can set a dimmer brightness. Fades run cooperatively on the receiver loop without delays or a second task; synchronous HomeSpan work can still stall that loop.
 
@@ -131,9 +131,9 @@ These are the supplied settings; all timing values are in milliseconds unless st
 
 | Settings | Current values | Purpose |
 | --- | --- | --- |
-| `cc1101_cs_pin`, `cc1101_gdo0_pin`, `cc1101_miso_pin`, `cc1101_mosi_pin`, `cc1101_sck_pin` | `21`, `5`, `4`, `3`, `1` | CC1101 wiring |
+| `cc1101_cs_pin`, `cc1101_gdo0_pin`, `cc1101_miso_pin`, `cc1101_mosi_pin`, `cc1101_sck_pin` | `0`, `21`, `5`, `4`, `2` | CC1101 wiring |
 | `FIREFLY_FREQUENCY_HZ` | `430995000UL` | Receiver center frequency in Hz; also supports a `-D` override |
-| `led_drive_pin`, `toggle_button_pin` | `8`, `7` | Strip PWM and active-low wired button; strip pin `-1` disables both |
+| `led_drive_pin`, `toggle_button_pin`, `toggle_button_gnd_pin` | `1`, `35`, `37` | Strip PWM, active-low wired button, and switch ground output; strip pin `-1` disables all three |
 | `fade_up_ms`, `fade_down_ms`, `fade_brightness_ms` | `500`, `2000`, `300` | Full-scale on/off fades and HomeKit brightness-change duration |
 | `strip_pwm_frequency`, `strip_update_interval_ms`, `strip_gamma` | `20000` Hz, `10`, `2.8` | PWM frequency, minimum fade update interval, and output gamma |
 | `wired_button_debounce_ms` | `20` | Wired-button press debounce |
@@ -143,6 +143,7 @@ These are the supplied settings; all timing values are in milliseconds unless st
 | `led_brightness`, `indicator_white_max` | `0x01`, `0x80` (128) | RGB button/startup/heartbeat channel level and maximum white strip-indicator level |
 | `startup_flash_count`, `startup_flash_ms` | `10`, `100` | Purple startup flash count and duration of each on/off phase |
 | `off_flash_period_ms`, `off_flash_duration_ms` | `3000`, `30` | Idle yellow heartbeat period and on-time |
+| `receiver_error_brightness`, `receiver_error_flash_period_ms`, `receiver_error_flash_duration_ms` | `0x08`, `1000`, `30` | Red receiver-fault heartbeat channel level, period, and on-time |
 | `receiver_retry_ms`, `status_interval_ms` | `3000`, `10000` | Radio initialization retry and serial counter intervals |
 
 ### Panel definitions and HomeKit identity: `src/panel_defs.h`
@@ -239,7 +240,7 @@ The proposed panel artwork includes shade and bunk imagery. Shade control remain
 
 For the supplied mappings, test kitchen 6, sofa 3, and the wired button with Wi-Fi/Home hub unavailable as well as connected: each press should toggle Upper Accent once and repeated/held frames should not toggle again. Check power and brightness control in Apple Home and fading after rapid on/off reversals. With an empty local map, verify that panel presses leave the strip unchanged while Apple Home and the wired button still control it. With `led_drive_pin == -1`, verify that no strip accessory appears and the wired button has no effect. Then test sofa 5/6 against the shade; default single-only mode should fire once on press. If extended presses are enabled, also verify double and long events. Confirm the serial event, the HomeKit button number, and the resulting Home action. Also test every original labeled button to ensure it still performs its original function and does not trigger an unintended HomeKit action. Test at the final receiver location with Wi-Fi connected.
 
-The onboard RGB indications are green for mapped presses (including enabled local LED controls), cyan for mapped holds, and blue for unmapped presses/holds. These colors take priority and use `led_brightness` (currently `0x01`). When no RF button indication is active, the LED displays the enabled strip's current fading logical brightness in white, scaled to `indicator_white_max` (currently `0x80`, or 128). When no button or strip brightness indication is active, it flashes yellow according to `off_flash_duration_ms` and `off_flash_period_ms` (currently 30 ms every three seconds). This heartbeat also runs when the strip is disabled. An RF gap exceeding `radio_timeout_ms` or an offline receiver clears the button color. All these settings live in `pins.h`; `stripIndicatorWhite()` in `led_strip_logic.h` performs the white scaling. Physical colors and the new strip output still need hardware confirmation.
+The onboard RGB indications are green for mapped presses (including enabled local LED controls), cyan for mapped holds, and blue for unmapped presses/holds. These colors take priority and use `led_brightness` (currently `0x01`). When no RF button indication is active, the LED displays the enabled strip's current fading logical brightness in white, scaled to `indicator_white_max` (currently `0x80`, or 128). When no button or strip brightness indication is active, it flashes yellow according to `off_flash_duration_ms` and `off_flash_period_ms` (currently 30 ms every three seconds). This heartbeat also runs when the strip is disabled. An RF gap exceeding `radio_timeout_ms` clears the button color. If the CC1101 fails initialization or goes offline after a receiver error, the red fault heartbeat overrides all normal indications: 30 ms on every second at channel brightness `0x08`, dark between flashes. Initialization retries continue every `receiver_retry_ms`; successful initialization restores normal indications. The heartbeat uses nonblocking timing. All these settings live in `pins.h`; `stripIndicatorWhite()` in `led_strip_logic.h` performs the white scaling. Physical colors and the new strip output still need hardware confirmation.
 
 Counters print every ten seconds. Repeated valid frames increase `valid` even when event logs are suppressed. Persistent invalid packets, recoveries, or missing events warrant checking wiring, power, antenna placement, and radio settings. A reception gap over 500 ms can clear gesture state, losing or repeating an event.
 

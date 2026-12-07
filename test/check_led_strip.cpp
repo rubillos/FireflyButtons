@@ -49,8 +49,8 @@ void checkFades() {
     near(rollover.level(), 100);
     assert(firefly::stripIndicatorWhite(0) == 0);
     assert(firefly::stripIndicatorWhite(0.1f) == 1);
-    assert(firefly::stripIndicatorWhite(50) == 10);
-    assert(firefly::stripIndicatorWhite(100) == 20);
+    assert(firefly::stripIndicatorWhite(50) == (indicator_white_max + 1) / 2);
+    assert(firefly::stripIndicatorWhite(100) == indicator_white_max);
 }
 
 void checkWiredButton() {

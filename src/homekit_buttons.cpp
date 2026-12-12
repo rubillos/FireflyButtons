@@ -2,11 +2,30 @@
 
 #include <Arduino.h>
 #include <HomeSpan.h>
+#include <WiFi.h>
 #include "button_gestures.h"
 #include "led_strip.h"
 #include "pins.h"
 
 namespace {
+void beginWiFi(const char *ssid, const char *password) {
+    WiFi.begin(ssid, password);
+    // Apply after the station starts, including on each HomeSpan retry.
+    if (WiFi.setTxPower(static_cast<wifi_power_t>(wifi_tx_power_quarter_dbm))) {
+        Serial.printf("WiFi maximum TX power: %.2f dBm.\n",
+                      static_cast<int>(WiFi.getTxPower()) / 4.0f);
+    } else {
+        Serial.println("WiFi: failed to set maximum TX power.");
+    }
+}
+
+void logWiFiDisconnect(arduino_event_id_t, arduino_event_info_t info) {
+    const auto reason = static_cast<wifi_err_reason_t>(info.wifi_sta_disconnected.reason);
+    Serial.printf("[%lu ms] WiFi disconnected: reason=%u (%s), reported RSSI=%d dBm.\n",
+                  static_cast<unsigned long>(millis()), static_cast<unsigned>(reason),
+                  WiFi.disconnectReasonName(reason), info.wifi_sta_disconnected.rssi);
+}
+
 // Uses the StatelessProgrammableSwitch/ServiceLabelIndex pattern from:
 // https://github.com/HomeSpan/HomeSpan/tree/2.1.8/examples/16-ProgrammableSwitches
 struct RfProgrammableButton : Service::StatelessProgrammableSwitch {
@@ -88,6 +107,11 @@ void beginHomeKit() {
 
     // Keep HomeSpan on this loop/thread and leave the RGB LED under RF control.
     // WiFi credentials and pairing codes are configured via HomeSpan's serial CLI.
+    // Short retries can reconfigure the ESP32 while its previous attempt is active.
+    // These are nonblocking retry intervals; local RF/button processing continues.
+    homeSpan.setConnectionTimes(wifi_retry_min_seconds, wifi_retry_max_seconds, wifi_retry_steps);
+    homeSpan.setWifiBegin(beginWiFi);
+    WiFi.onEvent(logWiFiDisconnect, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
     homeSpan.begin(Category::Bridges, firefly::homekit_bridge_name);
     // A bridge's first accessory contains only AccessoryInformation.
     createAccessory(1, firefly::homekit_bridge_name, firefly::homekit_bridge_model, "bridge");

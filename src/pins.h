@@ -31,11 +31,19 @@ constexpr uint32_t strip_update_interval_ms = 10;
 constexpr float strip_gamma = 2.8f;
 constexpr uint32_t wired_button_debounce_ms = 20;
 constexpr uint32_t off_hold_ms = 800;
-constexpr uint8_t off_hold_brightness = 30;
+constexpr uint8_t off_hold_brightness = 50;
 
 // Shared RF continuity timeout and extended HomeKit gesture timing.
 constexpr uint32_t radio_timeout_ms = 500;
 constexpr uint32_t double_press_ms = 350;
+
+// HomeSpan WiFi retry intervals in seconds; allow ongoing connections to finish.
+constexpr uint32_t wifi_retry_min_seconds = 20;
+constexpr uint32_t wifi_retry_max_seconds = 60;
+constexpr uint8_t wifi_retry_steps = 3;
+// Arduino WiFi power uses quarter-dBm units: 60 = 15 dBm.
+// 15 dBm restored WiFi connection on this USB-powered TinyS3 (2026-12-12).
+constexpr int8_t wifi_tx_power_quarter_dbm = 60;
 
 // Onboard RGB indication and startup flashes.
 constexpr uint8_t led_brightness = 0x01;
@@ -53,6 +61,11 @@ constexpr uint32_t status_interval_ms = 10000;
 
 static_assert(fade_up_ms > 0 && fade_down_ms > 0 && fade_brightness_ms > 0,
               "Fade durations must be positive");
+static_assert(wifi_retry_min_seconds > 0 && wifi_retry_max_seconds > wifi_retry_min_seconds &&
+              wifi_retry_steps > 0,
+              "Invalid WiFi retry timing");
+static_assert(wifi_tx_power_quarter_dbm >= -4 && wifi_tx_power_quarter_dbm <= 84,
+              "Invalid WiFi transmit power");
 static_assert(strip_pwm_frequency > 0 && strip_gamma > 0 && off_hold_brightness <= 100,
               "Invalid strip PWM, gamma, or hold brightness");
 static_assert(off_flash_period_ms > 0 && off_flash_duration_ms <= off_flash_period_ms,

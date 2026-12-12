@@ -20,10 +20,7 @@ def main():
     font.save(static_font_path)
     glyph_set = font.getGlyphSet()
     character_map = font.getBestCmap()
-    font_size = 29
-    font_scale = font_size / font["head"].unitsPerEm
     raster_scale = 5
-    raster_font = ImageFont.truetype(str(static_font_path), font_size * raster_scale)
     labels = [
         ("shade-up", "windshield-shade-up", ("SHADE", "UP")),
         ("shade-down", "windshield-shade-down", ("SHADE", "DOWN")),
@@ -34,10 +31,16 @@ def main():
     preview_tiles = []
     export_paths = []
     for label_index, (label_name, icon_name, lines) in enumerate(labels):
+        # Give the shorter BUNK word a similar visual width to SHADE.
+        font_size = 35 if label_name.startswith("bunk-") else 29
+        font_scale = font_size / font["head"].unitsPerEm
+        raster_font = ImageFont.truetype(str(static_font_path), font_size * raster_scale)
+        # Grow upward to preserve the compact gap above the icon.
+        text_baselines = [81 - round(34 * font_size / 29), 81]
         artwork = Image.new("RGB", (1000, 1200), "black")
         painter = ImageDraw.Draw(artwork)
         text_paths = []
-        for line_text, baseline in zip(lines, [47, 81]):
+        for line_text, baseline in zip(lines, text_baselines):
             glyph_names = [character_map[ord(character)] for character in line_text]
             text_width = sum(font["hmtx"][glyph_name][0] for glyph_name in glyph_names) * font_scale
             cursor = (200 - text_width) / 2

@@ -133,8 +133,8 @@ void checkOffHold() {
     assert(!hold.update(true, 2000));  // One transition for the whole hold.
     assert(!hold.isPending());
 
-    // Full-brightness off fade continues smoothly down to 30%, rather than
-    // stopping immediately at ~60% or jumping straight to 30% at the threshold.
+    // Full-brightness off fade continues smoothly down to 50%, rather than
+    // stopping immediately at ~60% or jumping straight to 50% at the threshold.
     firefly::LedStripFade fade;
     fade.set(true, 100, false, 0);
     fade.tick(500);
@@ -145,23 +145,23 @@ void checkOffHold() {
     assert(hold.update(true, 1301));
     fade.set(true, hold.hold_brightness, false, 1301);
     fade.tick(1901);
-    near(fade.level(), 30);
+    near(fade.level(), 50);
     fade.tick(5000);
-    near(fade.level(), 30);
+    near(fade.level(), 50);
 
     // A quick release continues to 0; a dim start is protected at its floor
     // while deciding, without brightening in response to a short press.
     hold.begin(true, hold.wired_source, 5000);
     assert(hold.source() == hold.wired_source);
-    near(hold.pendingTarget(100), 30);
+    near(hold.pendingTarget(100), 50);
     near(hold.pendingTarget(20), 20);
     fade.set(true, hold.pendingTarget(fade.level()), false, 5000);
     fade.tick(5200);
-    near(fade.level(), 30);
+    near(fade.level(), 50);
     assert(!hold.update(false, 5200));
     assert(!hold.update(true, 5900));  // Release permanently cancelled eligibility.
-    fade.set(false, 30, false, 5200);
-    fade.tick(5800);
+    fade.set(false, 50, false, 5200);
+    fade.tick(6200);
     near(fade.level(), 0);
 
     hold.begin(false, 1, 6000);  // Turning on must never arm hold-to-dim.
@@ -226,5 +226,5 @@ int main() {
     checkRfButtons();
     checkOffHold();
     replayCaptures();
-    std::cout << "Local LED fades, 30% off holds, PWM gamma, RF routing, debounce, and rollover passed.\n";
+    std::cout << "Local LED fades, 50% off holds, PWM gamma, RF routing, debounce, and rollover passed.\n";
 }

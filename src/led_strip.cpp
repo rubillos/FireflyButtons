@@ -33,14 +33,14 @@ struct UpperAccent : Service::LightBulb {
 
     void toggle(const char *source, size_t source_index) {
         const bool next_on = !on->getVal<bool>();
-        // Every panel/wired turn-on selects 100%, including after a 30% hold.
+        // Every panel/wired turn-on selects 100%, including after a 50% hold.
         if (next_on) brightness->setVal(100);
         on->setVal(next_on);
         const uint32_t now_ms = millis();
         fade.set(next_on, 100, false, now_ms);
         off_hold.begin(!next_on, source_index, now_ms);
         if (!next_on) {
-            // Protect the 30% floor until release or the hold decision. This
+            // Protect the 50% floor until release or the hold decision. This
             // also avoids dipping off first when starting from a dim level.
             fade.set(true, off_hold.pendingTarget(fade.level()), false, now_ms);
         }
@@ -59,7 +59,7 @@ struct UpperAccent : Service::LightBulb {
         if (off_hold.update(still_down, now_ms)) {
             brightness->setVal(firefly::LedStripOffHold::hold_brightness);
             on->setVal(true);
-            // Continue toward 30% at the normal fade rate instead of going to 0.
+            // Continue toward 50% at the normal fade rate instead of going to 0.
             fade.set(true, firefly::LedStripOffHold::hold_brightness, false, now_ms);
             Serial.printf("  %s HOLD: stopping fade at %u%%.\n", firefly::led_strip_name,
                           static_cast<unsigned>(firefly::LedStripOffHold::hold_brightness));
@@ -79,10 +79,10 @@ UpperAccent *strip = nullptr;
 void initializeLedStripPins() {
     if constexpr (!led_strip_enabled) return;
     // Hold the MOSFET off before the startup flashes and HomeSpan initialization.
-    digitalWrite(led_drive_pin, LOW);
     pinMode(led_drive_pin, OUTPUT);
-    digitalWrite(toggle_button_gnd_pin, LOW);
+    digitalWrite(led_drive_pin, LOW);
     pinMode(toggle_button_gnd_pin, OUTPUT);
+    digitalWrite(toggle_button_gnd_pin, LOW);
     pinMode(toggle_button_pin, INPUT_PULLUP);
     wired_button.begin(digitalRead(toggle_button_pin) == LOW, millis());
 }

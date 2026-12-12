@@ -27,6 +27,8 @@ The icons sit close beneath the text, with a 19–20 unit visible gap to match
 the compact spacing of the existing keypad graphics.
 Regenerate using `tools/create_keypad_labels.py` with the same Python interpreter as the icons.
 Font source files and SIL Open Font License are in `fonts`.
+Bunk labels use 35-unit lettering versus 29 units for the other labels so the
+shorter BUNK word better matches SHADE visually; both lines are enlarged.
 
 `bunk-up` and `bunk-down` depict the drop-down cab bunk above the driver and
 passenger seats. UP shows the two seatbacks beneath a raised horizontal line

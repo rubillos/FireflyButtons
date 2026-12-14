@@ -8,10 +8,40 @@
 
 namespace firefly {
 
+class PacketReceptionAge {
+public:
+    void onPacket(uint32_t now_ms) {
+        seen_packet = true;
+        last_update_ms = now_ms;
+        elapsed_ms = 0;
+    }
+
+    void update(uint32_t now_ms) {
+        if (!seen_packet) return;
+        // Poll regularly so unsigned deltas preserve time across millis wrap.
+        elapsed_ms += static_cast<uint32_t>(now_ms - last_update_ms);
+        last_update_ms = now_ms;
+    }
+
+    void format(char *buffer, size_t capacity) const {
+        if (!seen_packet) {
+            snprintf(buffer, capacity, "--s");
+        } else {
+            snprintf(buffer, capacity, "%llus", static_cast<unsigned long long>(elapsed_ms / 1000));
+        }
+    }
+
+private:
+    bool seen_packet = false;
+    uint32_t last_update_ms = 0;
+    uint64_t elapsed_ms = 0;
+};
+
 // The built-in 6-pixel font fits 21 characters across the 128-pixel OLED.
 struct PacketDisplayText {
     // Title, blank row, then four rows of packet/receiver details.
     char lines[6][22] = {};
+    char packet_age[24] = "--s";
 };
 
 inline PacketDisplayText packetDisplayText(const Packet *packet, float rssi_dbm) {
@@ -30,10 +60,14 @@ inline PacketDisplayText packetDisplayText(const Packet *packet, float rssi_dbm)
         snprintf(text.lines[3], sizeof(text.lines[3]), "TX: %06lX",
                  static_cast<unsigned long>(packet->panel_id));
     }
+    if (packet->message_type == status_message_type) {
+        snprintf(text.lines[4], sizeof(text.lines[4]), "STATUS (%02X)", packet->message_type);
+        snprintf(text.lines[5], sizeof(text.lines[5]), "Battery: %.3fV",
+                 candidateBatteryMillivolts(*packet) / 1000.0);
+        return text;
+    }
     if (packet->message_type != button_message_type) {
-        snprintf(text.lines[4], sizeof(text.lines[4]),
-                 packet->message_type == status_message_type ? "STATUS (%02X)" : "TYPE: %02X",
-                 packet->message_type);
+        snprintf(text.lines[4], sizeof(text.lines[4]), "TYPE: %02X", packet->message_type);
         snprintf(text.lines[5], sizeof(text.lines[5]), "%02X %02X %02X %02X",
                  packet->data[0], packet->data[1], packet->data[2], packet->data[3]);
         return text;

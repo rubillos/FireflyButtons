@@ -121,7 +121,7 @@ void printRawPacket(const RadioPacket &raw, const firefly::Packet *packet) {
 
 void printPanelStatus(const firefly::Packet &packet) {
     // Tentative battery interpretation: last two payload bytes, little-endian mV.
-    const uint16_t candidate_millivolts = packet.data[2] | (static_cast<uint16_t>(packet.data[3]) << 8);
+    const uint16_t candidate_millivolts = firefly::candidateBatteryMillivolts(packet);
     Serial.printf("  %s panel=%06lX STATUS battery=%.3fV\n",
                   firefly::panelName(packet.panel_id), static_cast<unsigned long>(packet.panel_id),
                   candidate_millivolts / 1000.0);
@@ -216,6 +216,7 @@ void setup() {
     initializeLedStripPins();
     beginBoardUi();
     flashStartupLed();
+    enableBoardIndicatorPwm();
 
     Serial.printf("Firefly Buttons starting on %s.\n", board_name);
 #if FIREFLY_BOARD_HELTEC_V2

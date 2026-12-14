@@ -5,6 +5,7 @@
 
 #if FIREFLY_BOARD_HELTEC_V2
 #include <Adafruit_SSD1306.h>
+#include <Fonts/Picopixel.h>
 #include <Wire.h>
 #include <string.h>
 #include "packet_display.h"
@@ -18,8 +19,10 @@ Adafruit_SSD1306 display(oled_width, oled_height, &Wire, -1, oled_i2c_clock, ole
 firefly::PacketDisplayText pending_text;
 firefly::PacketDisplayText rendered_text;
 firefly::PacketDisplayText shown_text;
+firefly::PacketReceptionAge packet_age;
 bool display_ready = false;
 bool indicator_pwm_ready = false;
+bool indicator_pwm_reported = false;
 bool flushing_display = false;
 bool has_shown_text = false;
 uint16_t display_offset = 0;
@@ -37,6 +40,38 @@ bool sendDisplayCommand(const uint8_t *commands, size_t length) {
     Wire.write(commands, length);
     return Wire.endTransmission() == 0;
 }
+
+void drawDisplayHeader() {
+    int16_t bounds_x = 0;
+    int16_t bounds_y = 0;
+    uint16_t age_width = 0;
+    uint16_t age_height = 0;
+    display.setFont(nullptr);
+    display.getTextBounds(rendered_text.packet_age, 0, 0,
+                          &bounds_x, &bounds_y, &age_width, &age_height);
+    // Keep the full title at ordinary ages. A compact font lets longer
+    // counters fit without covering it (e.g. after a day without a packet).
+    const size_t title_width = strlen(rendered_text.lines[0]) * 6;
+    const bool compact_age = title_width + age_width + 2 > oled_width;
+    if (compact_age) {
+        display.setFont(&Picopixel);
+        display.getTextBounds(rendered_text.packet_age, 0, 0,
+                              &bounds_x, &bounds_y, &age_width, &age_height);
+    }
+    const int16_t age_x = oled_width - age_width - bounds_x;
+    const int16_t age_y = -bounds_y;
+    const int16_t title_space = oled_width - age_width - 2;
+    const size_t title_characters = title_space > 0 ? title_space / 6 : 0;
+    display.setFont(nullptr);
+    display.setCursor(0, 0);
+    for (size_t index = 0; index < title_characters && rendered_text.lines[0][index]; ++index) {
+        display.write(rendered_text.lines[0][index]);
+    }
+    display.setFont(compact_age ? &Picopixel : nullptr);
+    display.setCursor(age_x, age_y);
+    display.print(rendered_text.packet_age);
+    display.setFont(nullptr);
+}
 }  // namespace
 #endif
 
@@ -44,11 +79,10 @@ void beginBoardUi() {
 #if FIREFLY_BOARD_HELTEC_V2
     pinMode(onboard_led_pin, OUTPUT);
     digitalWrite(onboard_led_pin, LOW);
-    indicator_pwm_ready = ledcAttachChannel(onboard_led_pin, indicator_pwm_frequency,
-                                           indicator_pwm_resolution_bits, indicator_pwm_channel);
-    if (!indicator_pwm_ready) {
-        Serial.println("Status LED PWM initialization failed; using on/off indication.");
-    }
+    // The existing startup flashes use full-brightness digital GPIO first.
+    // This checks the LED path independently of PWM without adding a delay.
+    Serial.printf("Status LED: GPIO%u active HIGH; startup flashes use direct GPIO.\n",
+                  onboard_led_pin);
     // Vext is switched by a P-channel MOSFET and enables the OLED when LOW.
     pinMode(oled_power_pin, OUTPUT);
     digitalWrite(oled_power_pin, LOW);
@@ -86,6 +120,21 @@ void beginBoardUi() {
 #endif
 }
 
+void enableBoardIndicatorPwm() {
+#if FIREFLY_BOARD_HELTEC_V2
+    indicator_pwm_ready = ledcAttachChannel(onboard_led_pin, indicator_pwm_frequency,
+                                           indicator_pwm_resolution_bits, indicator_pwm_channel);
+    indicator_pwm_reported = false;
+    if (indicator_pwm_ready) {
+        // Startup finishes with the LED off. Normal indications resume in loop.
+        writeBoardIndicator(0, 0, 0);
+        if (indicator_pwm_ready) Serial.println("Status LED PWM attached.");
+    } else {
+        Serial.println("Status LED PWM initialization failed; using on/off indication.");
+    }
+#endif
+}
+
 void writeBoardIndicator(uint8_t red, uint8_t green, uint8_t blue) {
 #if FIREFLY_BOARD_HELTEC_V2
     uint8_t brightness = red > green ? red : green;
@@ -95,10 +144,23 @@ void writeBoardIndicator(uint8_t red, uint8_t green, uint8_t blue) {
     }
     if (indicator_pwm_ready) {
         constexpr uint32_t maximum_duty = (1UL << indicator_pwm_resolution_bits) - 1;
-        ledcWrite(onboard_led_pin, (static_cast<uint32_t>(brightness) * maximum_duty + 127) / 255);
-    } else {
-        digitalWrite(onboard_led_pin, brightness == 0 ? LOW : HIGH);
+        const uint32_t duty = (static_cast<uint32_t>(brightness) * maximum_duty + 127) / 255;
+        if (ledcWrite(onboard_led_pin, duty)) {
+            if (brightness != 0 && !indicator_pwm_reported) {
+                Serial.printf("Status LED PWM: GPIO%u duty=%lu/%lu frequency=%lu Hz.\n",
+                              onboard_led_pin, static_cast<unsigned long>(ledcRead(onboard_led_pin)),
+                              static_cast<unsigned long>(maximum_duty),
+                              static_cast<unsigned long>(ledcReadFreq(onboard_led_pin)));
+                indicator_pwm_reported = true;
+            }
+            return;
+        }
+        Serial.println("Status LED PWM write failed; using on/off indication.");
+        ledcDetach(onboard_led_pin);
+        indicator_pwm_ready = false;
+        pinMode(onboard_led_pin, OUTPUT);
     }
+    digitalWrite(onboard_led_pin, brightness == 0 ? LOW : HIGH);
 #else
     rgbLedWrite(RGB_BUILTIN, red, green, blue);
 #endif
@@ -106,7 +168,10 @@ void writeBoardIndicator(uint8_t red, uint8_t green, uint8_t blue) {
 
 void showPacketOnDisplay(const firefly::Packet *packet, float rssi_dbm) {
 #if FIREFLY_BOARD_HELTEC_V2
+    // Both valid and invalid complete frames, including RF repeats, count.
+    packet_age.onPacket(millis());
     pending_text = firefly::packetDisplayText(packet, rssi_dbm);
+    packet_age.format(pending_text.packet_age, sizeof(pending_text.packet_age));
 #else
     (void)packet;
     (void)rssi_dbm;
@@ -123,6 +188,8 @@ void showReceiverOnDisplay(bool ready) {
 
 void pollBoardDisplay() {
 #if FIREFLY_BOARD_HELTEC_V2
+    packet_age.update(millis());
+    packet_age.format(pending_text.packet_age, sizeof(pending_text.packet_age));
     if (!display_ready) return;
     if (!flushing_display) {
         if (has_shown_text && memcmp(&pending_text, &shown_text, sizeof(pending_text)) == 0) return;
@@ -131,7 +198,8 @@ void pollBoardDisplay() {
         last_render_ms = now_ms;
         rendered_text = pending_text;
         display.clearDisplay();
-        for (size_t line_index = 0; line_index < 6; ++line_index) {
+        drawDisplayHeader();
+        for (size_t line_index = 1; line_index < 6; ++line_index) {
             display.setCursor(0, static_cast<int16_t>(line_index * 10));
             display.print(rendered_text.lines[line_index]);
         }

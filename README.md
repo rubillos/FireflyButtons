@@ -90,6 +90,10 @@ GPIO22 and GPIO23 are free header pins and are not boot-strapping pins. The OLED
 
 The OLED uses the title `Firefly Decoder` followed by a blank row, then shows the last received packet. Its valid line includes the packet's RSSI with one decimal, for example `VALID: -82.5dBm`, followed by the transmitter ID, button number(s), and event state. Known panel names from `panel_defs.h` appear in parentheses after the six-digit ID, for example `TX: EAF97F (KITCHEN)` or `TX: EAF958 (SOFA)`; unknown panels show only the ID. Status and other valid message types show their type without inventing a button number. Failed length/CRC checks show `INVALID`, with no trusted transmitter or button. Receiver initialization failures show an offline indication separately. Display updates are coalesced and rate-limited; the serial log retains the full raw packet details.
 
+An upper-right counter shows whole seconds since the last complete packet as `0s`, `1s`, and so on, with `--s` before the first reception. Every complete frame resets it, including repeated, status, and invalid packets. Longer counts use a compact font to keep the header from overlapping. The counter continues while no packets arrive and across receiver retries.
+
+For A5 status packets, the final row shows `Battery: 3.084V` instead of the four raw payload bytes. It uses the same little-endian millivolt interpretation as serial output; this battery interpretation remains provisional. Other unknown message types still show their four payload bytes.
+
 ### LED strip and wired toggle button
 
 The board branches in `src/pins.h` select the local wiring:
@@ -297,6 +301,10 @@ The onboard RGB indications are green for mapped presses (including enabled loca
 Counters print every ten seconds. Repeated valid frames increase `valid` even when event logs are suppressed. Persistent invalid packets, recoveries, or missing events warrant checking wiring, power, antenna placement, and radio settings. A reception gap over 500 ms can clear gesture state, losing or repeating an event.
 
 On the Heltec, all RGB colors map to its single-color GPIO25 LED. Startup flashes, button activity, fading strip brightness, idle heartbeat, and receiver-fault heartbeat retain their timing and priorities. Color distinctions collapse to the same LED; nonzero values have a minimum PWM level of `monochrome_indicator_min` so the TinyS3's low RGB channel values remain visible. The indicator and strip use independent Arduino LEDC channels; no HomeSpan code is needed. First verify the Heltec OLED, LED, GPIO22 strip output, GPIO23 switch, and CRC-valid RF reception before relying on the replacement hardware.
+
+The Heltec's ten startup flashes drive GPIO25 directly at full brightness before PWM attaches. This exercises the LED independently of dimming, using the existing startup timing. Serial `Status LED` lines identify the pin, PWM attachment, and the first nonzero duty/frequency readback. Failed PWM writes fall back to direct on/off GPIO. If only the power LED is visible, watch immediately after reset for these direct startup flashes and capture the `Status LED` log lines; firmware configuration alone cannot confirm that the physical indicator LED is present and working.
+
+On 2026-12-14, the user confirmed the status LED works. It is immediately beside the very bright power LED and can be difficult to distinguish visually.
 
 RF reception and long-hold/release messages have been validated on the project's panels. The integrated HomeKit firmware builds and passes native gesture tests in both configurations, including replay of 917 captured frames. On 2026-12-05, the user confirmed that the uploaded single-only firmware works properly and shortens response delay in Apple Home. No updated latency measurement was supplied; broader range and extended-mode HomeKit gesture validation remain outstanding.
 

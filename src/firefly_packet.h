@@ -26,6 +26,12 @@ struct Packet {
     uint8_t data[4];
 };
 
+// Tentative A5 battery interpretation shared by serial and OLED: the last two
+// payload bytes represent millivolts in little-endian order.
+inline uint16_t candidateBatteryMillivolts(const Packet &packet) {
+    return packet.data[2] | (static_cast<uint16_t>(packet.data[3]) << 8);
+}
+
 inline uint16_t calculateCrc(const uint8_t *bytes, size_t length) {
     uint16_t checksum = 0xFFFF;
     for (size_t index = 0; index < length; ++index) {

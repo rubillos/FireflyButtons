@@ -10,10 +10,81 @@ namespace {
 void checkBounds(const firefly::PacketDisplayText &text) {
     assert(std::string(text.lines[0]) == "Firefly Decoder");
     assert(std::string(text.lines[1]).empty());
+    assert(std::memchr(text.packet_age, '\0', sizeof(text.packet_age)) != nullptr);
     for (const auto &line : text.lines) {
         assert(std::memchr(line, '\0', sizeof(line)) != nullptr);
         assert(std::strlen(line) <= 21);
     }
+}
+
+std::string packetAgeLabel(const firefly::PacketReceptionAge &age) {
+    char label[24];
+    age.format(label, sizeof(label));
+    assert(std::memchr(label, '\0', sizeof(label)) != nullptr);
+    return label;
+}
+
+void checkPacketReceptionAge() {
+    firefly::PacketReceptionAge age;
+    assert(packetAgeLabel(age) == "--s");
+    age.update(123000);
+    assert(packetAgeLabel(age) == "--s");
+    age.onPacket(200000);
+    assert(packetAgeLabel(age) == "0s");
+    age.update(200999);
+    assert(packetAgeLabel(age) == "0s");
+    age.update(201000);
+    assert(packetAgeLabel(age) == "1s");
+    age.update(201999);
+    assert(packetAgeLabel(age) == "1s");
+    age.update(202000);
+    assert(packetAgeLabel(age) == "2s");
+
+    // Every received frame resets the whole duration, including its fraction.
+    age.onPacket(202150);
+    age.update(203149);
+    assert(packetAgeLabel(age) == "0s");
+    age.update(203150);
+    assert(packetAgeLabel(age) == "1s");
+    age.onPacket(203180);
+    age.update(203999);
+    assert(packetAgeLabel(age) == "0s");
+    age.onPacket(204000);  // A repeat received while already showing zero.
+    age.update(204999);
+    assert(packetAgeLabel(age) == "0s");
+    age.update(205000);
+    assert(packetAgeLabel(age) == "1s");
+
+    firefly::PacketReceptionAge from_boot;
+    from_boot.onPacket(0);  // Zero is a valid reception time, not "unseen".
+    from_boot.update(1000);
+    assert(packetAgeLabel(from_boot) == "1s");
+
+    firefly::PacketReceptionAge rollover;
+    rollover.onPacket(UINT32_MAX - 500);
+    rollover.update(499);
+    assert(packetAgeLabel(rollover) == "1s");
+    rollover.update(1499);
+    assert(packetAgeLabel(rollover) == "2s");
+
+    // Polling regularly across successive 32-bit wraps retains total elapsed
+    // time rather than resetting after approximately 49.7 days.
+    firefly::PacketReceptionAge long_gap;
+    long_gap.onPacket(0);
+    long_gap.update(UINT32_MAX);
+    assert(packetAgeLabel(long_gap) == "4294967s");
+    long_gap.update(0);
+    long_gap.update(UINT32_MAX);
+    assert(packetAgeLabel(long_gap) == "8589934s");
+    long_gap.update(0);
+    assert(packetAgeLabel(long_gap) == "8589934s");
+
+    firefly::PacketReceptionAge expanding_label;
+    expanding_label.onPacket(0);
+    expanding_label.update(99999000);
+    assert(packetAgeLabel(expanding_label) == "99999s");
+    expanding_label.update(100000000);
+    assert(packetAgeLabel(expanding_label) == "100000s");
 }
 
 std::string flatten(const firefly::PacketDisplayText &text) {
@@ -93,20 +164,33 @@ void checkOtherValidMessageTypes() {
     std::string text = flatten(display);
     assert(std::string(display.lines[3]) == "TX: ABCDEF");
     assert(std::string(display.lines[4]) == "STATUS (A5)");
-    assert(std::string(display.lines[5]) == "FF FF FF FF");
+    assert(std::string(display.lines[5]) == "Battery: 65.535V");
+    assert(text.find("FF FF FF FF") == std::string::npos);
     assert(text.find("Btn:") == std::string::npos);
 
-    packet.panel_id = 0xEAF958;
+    packet = {0xEAF97F, firefly::status_message_type, {0x00, 0x80, 0x0C, 0x0C}};
+    display = firefly::packetDisplayText(&packet, -82.5f);
+    text = flatten(display);
+    assert(std::string(display.lines[3]) == "TX: EAF97F (KITCHEN)");
+    assert(std::string(display.lines[4]) == "STATUS (A5)");
+    assert(std::string(display.lines[5]) == "Battery: 3.084V");
+    assert(text.find("00 80 0C 0C") == std::string::npos);
+
+    packet = {0xEAF958, firefly::status_message_type, {0x00, 0x80, 0xC3, 0x0B}};
     display = firefly::packetDisplayText(&packet, -82.5f);
     text = flatten(display);
     assert(std::string(display.lines[3]) == "TX: EAF958 (SOFA)");
     assert(std::string(display.lines[4]) == "STATUS (A5)");
+    assert(std::string(display.lines[5]) == "Battery: 3.011V");
+    assert(text.find("00 80 C3 0B") == std::string::npos);
     assert(text.find("Btn:") == std::string::npos);
 
     packet.message_type = 0x42;
     display = firefly::packetDisplayText(&packet, -82.5f);
     text = flatten(display);
     assert(std::string(display.lines[4]) == "TYPE: 42");
+    assert(std::string(display.lines[5]) == "00 80 C3 0B");
+    assert(text.find("Battery:") == std::string::npos);
     assert(text.find("INVALID") == std::string::npos);
     assert(text.find("Btn:") == std::string::npos);
 }
@@ -139,6 +223,7 @@ void replayCapturedPackets() {
 }  // namespace
 
 int main() {
+    checkPacketReceptionAge();
     checkInvalidAndReceiverState();
     checkButtonNumbersAndEvents();
     checkRssiStatus();

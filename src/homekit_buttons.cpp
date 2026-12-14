@@ -1,5 +1,7 @@
 #include "homekit_buttons.h"
+#include "pins.h"
 
+#if !FIREFLY_BOARD_HELTEC_V2
 #include <Arduino.h>
 #include <HomeSpan.h>
 #include <WiFi.h>
@@ -67,7 +69,7 @@ void createAccessory(uint32_t accessory_id, const char *name, const char *model,
     snprintf(serial_number, sizeof(serial_number), "%012llX-%s",
              static_cast<unsigned long long>(ESP.getEfuseMac()), serial_suffix);
     new Characteristic::SerialNumber(serial_number);
-    new Characteristic::FirmwareRevision("1.1.2");
+    new Characteristic::FirmwareRevision("1.2.0");
 }
 
 void emitHomeKitEvent(size_t index, firefly::SwitchEvent event) {
@@ -125,7 +127,7 @@ void beginHomeKit() {
     }
     if constexpr (led_strip_enabled) {
         createAccessory(3, firefly::led_strip_name, firefly::led_strip_model, "led");
-        createLedStripService();
+        beginLedStrip();
     }
     Serial.printf("HomeKit: %s with %u programmable buttons%s%s; enter W to configure WiFi.\n",
                   firefly::homekit_bridge_name, static_cast<unsigned>(firefly::homekit_button_count),
@@ -141,3 +143,4 @@ void pollHomeKit() {
     router.tick(millis(), emitHomeKitEvent);
     sendNextEvent();
 }
+#endif

@@ -1,10 +1,10 @@
 # Firefly Buttons
 
-Use the unused buttons on an RV's wireless Firefly/Spyder keypads as Apple Home buttons, with an optional locally driven LED strip. An ESP32-S3 and CC1101 radio listen for keypad messages, check their CRC, and expose selected buttons through HomeSpan. With the supplied configuration, kitchen button 6 and sofa button 3 toggle the Upper Accent LED strip on the first received press. Sofa buttons 5 and 6 send HomeKit events for shade up/down; double and long HomeKit presses can be enabled at compile time.
+Receive the unused buttons on an RV's wireless Firefly/Spyder keypads, with an optional locally driven LED strip. Either a TinyS3 with an external CC1101 or a **433–510 MHz Heltec WiFi LoRa 32 V2** with its built-in SX1278 listens for keypad messages and checks their CRC. The TinyS3 exposes selected buttons through HomeSpan; the Heltec runs as a standalone receiver with an OLED and local controls. With the supplied configuration, kitchen button 6 and sofa button 3 toggle the Upper Accent LED strip on the first received press. On TinyS3, sofa buttons 5 and 6 send HomeKit events for shade up/down; double and long HomeKit presses can be enabled at compile time.
 
 This project started with a **2020 Thor Miramar 32.2**, a Firefly Gas Multiplex System V6, and battery-powered Spyder SSP-17 RF keypads identified as **BSSPZZFP4**. Blank spaces on these keypads have physical switches underneath and transmit messages when pressed. Your RV may have different panel IDs, blank positions, or a different radio protocol; discover those before configuring actions.
 
-The radio receives RF only and does not transmit Firefly commands. The TinyS3 directly drives the LED strip through an external MOSFET and exposes its power and brightness in Apple Home. Shade actions are assigned in Apple Home to the existing shade module. Original keypad functions continue to be handled by the RV's existing system.
+The radio receives RF only and does not transmit Firefly commands. Either board drives the LED strip through an external MOSFET. TinyS3 also exposes its power and brightness in Apple Home, where shade actions are assigned to the existing shade module. The Heltec build creates no HomeKit devices, does not start HomeSpan or Wi-Fi, and needs no pairing. Original keypad functions continue to be handled by the RV's existing system. All HomeKit and Wi-Fi setup sections below apply to TinyS3 only.
 
 ## Original panels and proposed updates
 
@@ -26,7 +26,7 @@ The original has blanks at the left of the second row and both positions of the 
 | --- | --- |
 | ![Original sofa keypad with three blank positions](graphics/sofa-keypad-original.png) | ![Sofa keypad mockup with Upper Accent and windshield shade labels](graphics/sofa-keypad-latest-mockup.png) |
 
-The firmware exposes only two HomeKit buttons: sofa button 5 (HomeKit button 1) and sofa button 6 (HomeKit button 2). Kitchen button 6 and sofa button 3 operate the local strip and are not exposed as HomeKit buttons. A separate Upper Accent light accessory sits alongside Firefly Buttons under Firefly Bridge. The existing BUNK controls are not mapped to HomeKit. Physical positions must be checked against received messages; the firmware's button numbers are capture labels, not a documented row/column standard.
+The TinyS3 firmware exposes only two HomeKit buttons: sofa button 5 (HomeKit button 1) and sofa button 6 (HomeKit button 2). Kitchen button 6 and sofa button 3 operate the local strip on either board and are not exposed as HomeKit buttons. On TinyS3, a separate Upper Accent light accessory sits alongside Firefly Buttons under Firefly Bridge. The existing BUNK controls are not mapped to HomeKit. Physical positions must be checked against received messages; the firmware's button numbers are capture labels, not a documented row/column standard.
 
 ## 1. Identify your keypads and available buttons
 
@@ -43,7 +43,11 @@ Use a worksheet like this and fill in the actual received values:
 
 ## 2. Assemble the receiver
 
-You need an Unexpected Maker TinyS3, a CC1101 module suitable for the 433 MHz band with a 26 MHz crystal and suitable antenna, a USB data cable, and wiring. The existing radio configuration has received CRC-valid packets from both project panels.
+Choose one of these receiver setups. Both share the RF decoder and local strip behavior. TinyS3 adds HomeKit services; Heltec adds the packet display and runs without HomeSpan.
+
+### TinyS3 with external CC1101
+
+You need an Unexpected Maker TinyS3, a CC1101 module suitable for the 433 MHz band with a 26 MHz crystal and suitable antenna, a USB data cable, and wiring. The existing CC1101 radio configuration has received CRC-valid packets from both project panels.
 
 Use **3.3 V power and logic**. Match signals to your module's markings; header order varies between modules.
 
@@ -58,21 +62,50 @@ Use **3.3 V power and logic**. Match signals to your module's markings; header o
 | SCK | GPIO2 |
 | GDO2 | Unconnected |
 
-The latest user-supplied arrangement is CS=0, GDO0=21, MISO=5, MOSI=4, SCK=2; hardware validation of this new mapping is pending. Previously validated mappings were CS=21, GDO0=5, MISO=4, MOSI=3, SCK=1 and CS=34, GDO0=9, MISO=8, MOSI=7, SCK=6. The oldest SPI pins conflict with the LED/button pins. Set `src/pins.h` to match your actual wiring. Other ESP32 boards also need changes to the board configuration and TinyS3-specific RGB LED code.
+The latest user-supplied arrangement is CS=0, GDO0=21, MISO=5, MOSI=4, SCK=2; hardware validation of this new mapping is pending. Previously validated mappings were CS=21, GDO0=5, MISO=4, MOSI=3, SCK=1 and CS=34, GDO0=9, MISO=8, MOSI=7, SCK=6. The oldest SPI pins conflict with the LED/button pins. Set the TinyS3 branch in `src/pins.h` to match your actual wiring.
 
 ![CC1101 module with annotated header signals, component side](graphics/cc1101-top-pin-labels.png)
 
 See the [TinyS3 pinout](graphics/pins_tinys3.jpg) and [CC1101 underside labels](graphics/cc1101-bottom.png) for the specific hardware used here.
 
+### Heltec WiFi LoRa 32 V2, 433–510 MHz version
+
+No external radio wiring is needed. The Heltec environment selects the built-in SX1278 in **2-FSK mode**, with the same 430.995 MHz center frequency, approximately 39.84 kbit/s rate, `2D D4` sync word, and 11-byte post-sync packet format. Hardware CRC, whitening, and Manchester encoding are disabled; the shared Firefly decoder checks the captured CRC in software. LoRa mode cannot receive these keypad packets. Use the low-band board marked 433–510, rather than the 868/915 MHz version. On 2026-12-14, the user confirmed successful initialization, packet decoding, and OLED display on the Heltec after the PLL-lock startup correction.
+
+The Heltec firmware has no HomeSpan dependency, HomeKit services, pairing, or Wi-Fi startup. RF reception, serial decoding, the OLED, status LED, strip fades, and the GPIO23 switch run locally. Its indicator and strip use Arduino LEDC PWM on separate channels. Existing stored credentials/pairing are not erased by this change.
+
+The [Heltec low-band V2 schematic](https://resource.heltec.cn/download/WiFi_LoRa_32/V2/WiFi_LoRa_32_V2%28433%2C470-510%29.PDF) and the installed Arduino variant establish these connections:
+
+| Function | Heltec GPIO |
+| --- | --- |
+| Built-in radio CS / reset / DIO0 | 18 / 14 / 26 |
+| Built-in radio SCK / MISO / MOSI | 5 / 19 / 27 |
+| OLED SDA / SCL / reset | 4 / 15 / 16 |
+| Vext power enable, active low | 21 |
+| Single-color onboard LED, active high | 25 |
+| External strip MOSFET gate | **22** |
+| Active-low external toggle switch | **23**, other terminal to **GND** |
+
+GPIO22 and GPIO23 are free header pins and are not boot-strapping pins. The OLED bus uses explicit GPIO4/15, not the Arduino variant's default I2C pins 21/22. GPIO32/33 are connected to the onboard 32.768 kHz crystal and are left alone; GPIO34/35 are radio DIO pins. No Arduino `LoRa` or Heltec library is needed.
+
+The OLED uses the title `Firefly Decoder` followed by a blank row, then shows the last received packet. Its valid line includes the packet's RSSI with one decimal, for example `VALID: -82.5dBm`, followed by the transmitter ID, button number(s), and event state. Known panel names from `panel_defs.h` appear in parentheses after the six-digit ID, for example `TX: EAF97F (KITCHEN)` or `TX: EAF958 (SOFA)`; unknown panels show only the ID. Status and other valid message types show their type without inventing a button number. Failed length/CRC checks show `INVALID`, with no trusted transmitter or button. Receiver initialization failures show an offline indication separately. Display updates are coalesced and rate-limited; the serial log retains the full raw packet details.
+
 ### LED strip and wired toggle button
 
-`src/pins.h` also defines `led_drive_pin=1`, `toggle_button_pin=35`, and `toggle_button_gnd_pin=37`. Connect the active-low momentary button between GPIO35 and GPIO37; firmware drives GPIO37 low as an output during startup, enables the input's internal pull-up, and debounces presses for 20 ms. Holding it produces one toggle, and release rearms it. A button held during initialization must be released before it can toggle.
+The board branches in `src/pins.h` select the local wiring:
+
+| Board | Strip PWM | Momentary switch terminals | `toggle_button_gnd_pin` |
+| --- | --- | --- | --- |
+| TinyS3 | GPIO1 | GPIO35 and GPIO37 | `37`, driven low at startup |
+| Heltec V2 | GPIO22 | GPIO23 and GND | `-1`, physical ground |
+
+Firmware enables the switch input's internal pull-up and debounces presses for 20 ms. Holding it produces one toggle, and release rearms it. A button held during initialization must be released before it can toggle.
 
 Configure strip fade timing in `src/pins.h`: `fade_up_ms=500` and `fade_down_ms=2000` are full-scale on/off durations, and `fade_brightness_ms=300` is the duration for HomeKit brightness changes. All values are in milliseconds.
 
 Set `led_drive_pin = -1` to disable the local strip. This omits the Upper Accent HomeKit accessory and skips PWM and wired-button GPIO setup. `toggle_button_pin` and `toggle_button_gnd_pin` are ignored entirely: their GPIOs are neither configured nor read. Local RF mappings are then inactive and do not receive mapped RGB indicator colors; HomeKit button mappings still work. To keep the strip but remove its RF controls, use an empty local mapping as described in section 5.
 
-GPIO1 supplies 20 kHz PWM to the gate circuit of a 3.3 V logic-compatible N-channel MOSFET. Use a gate resistor and gate-to-source pull-down, connect source to ground and drain to the strip's negative lead, and connect the strip's positive lead to its 12 V supply. The TinyS3, MOSFET source, and 12 V supply negative share ground. Power the TinyS3 through its normal regulated input. The strip output starts off at boot.
+The strip PWM pin supplies 20 kHz PWM to the gate circuit of a 3.3 V logic-compatible N-channel MOSFET. Use a gate resistor and gate-to-source pull-down, connect source to ground and drain to the strip's negative lead, and connect the strip's positive lead to its 12 V supply. The ESP32 board, MOSFET source, and 12 V supply negative share ground. Power the board through its normal regulated input. The strip output starts off at boot.
 
 The integrated code comes from the Home-LED v0.5 `TINYS3` + `PNGXPRS_UPPER_LED` single-channel LED path. All needed source is in this repository; no other project is needed to build. It retains gamma 2.8, 500 ms full-scale fade up, 2000 ms full-scale fade down, and 300 ms brightness adjustments. Local toggles begin the fade at the next 10 ms update; they do not wait for release, a gesture window, or an Apple Home shortcut. Every panel or wired-button turn-on targets 100% brightness, including after a 50% hold followed by off; it does not restore the previous on level. Apple Home can set a dimmer brightness. Fades run cooperatively on the receiver loop without delays or a second task; synchronous HomeSpan work can still stall that loop.
 
@@ -80,7 +113,7 @@ When the strip is on, pressing kitchen 6, sofa 3, or the wired button starts an 
 
 ## 3. Build, upload, and discover your panel IDs
 
-Open this folder in VS Code with PlatformIO installed. Keep the pinned platform and HomeSpan versions in [platformio.ini](platformio.ini) for the initial build. The configured pre-build script `tools/patch_homespan.py` fixes a HomeSpan 2.1.8 bug that otherwise emits a trailing comma in button permission JSON; keep this script enabled with the pinned dependency. Run the equivalent PlatformIO tasks or these commands in a PlatformIO terminal:
+Open this folder in VS Code with PlatformIO installed. Keep the pinned platform and library versions in [platformio.ini](platformio.ini) for the initial build. The TinyS3 pre-build script `tools/patch_homespan.py` fixes a HomeSpan 2.1.8 bug that otherwise emits a trailing comma in button permission JSON; keep this script enabled for TinyS3. Heltec does not load HomeSpan or run that patch. Run the equivalent PlatformIO tasks or these commands in a PlatformIO terminal:
 
 ```sh
 pio run -e um_tinys3
@@ -88,7 +121,17 @@ pio run -e um_tinys3 -t upload
 pio device monitor -b 115200
 ```
 
-The firmware flashes the RGB LED purple ten times, initializes HomeSpan and the radio, then listens. The serial monitor should report the CC1101 ready at **430.995 MHz**. Press and release one known button on one panel at a time. Unknown panels still produce decoded output, for example:
+For the Heltec, select **heltec_wifi_lora_32_V2** in PlatformIO or use:
+
+```sh
+pio run -e heltec_wifi_lora_32_V2
+pio run -e heltec_wifi_lora_32_V2 -t upload
+pio device monitor -e heltec_wifi_lora_32_V2 -b 115200
+```
+
+`pio run` without `-e` still builds the TinyS3 by default. To check both builds, use `pio run -e um_tinys3 -e heltec_wifi_lora_32_V2`. Each TinyS3 keeps its own Wi-Fi credentials and HomeKit pairing in NVS; configure and pair a replacement TinyS3 separately. Heltec requires no network configuration.
+
+The firmware flashes the onboard LED ten times (purple on TinyS3), initializes the local controller and radio, then listens. TinyS3 also initializes HomeSpan; Heltec prints its local receiver mode and starts no network services. The serial monitor should report the selected CC1101 or SX1278 ready at **430.995 MHz**. Press and release one known button on one panel at a time. Unknown panels still produce decoded output, for example:
 
 ```text
   UNKNOWN panel=EAF958 button=1 PRESS
@@ -132,8 +175,13 @@ These are the supplied settings; all timing values are in milliseconds unless st
 | Settings | Current values | Purpose |
 | --- | --- | --- |
 | `cc1101_cs_pin`, `cc1101_gdo0_pin`, `cc1101_miso_pin`, `cc1101_mosi_pin`, `cc1101_sck_pin` | `0`, `21`, `5`, `4`, `2` | CC1101 wiring |
+| `sx1278_cs_pin`, `sx1278_reset_pin`, `sx1278_dio0_pin`, `sx1278_miso_pin`, `sx1278_mosi_pin`, `sx1278_sck_pin` | `18`, `14`, `26`, `19`, `27`, `5` | Heltec built-in radio wiring |
 | `FIREFLY_FREQUENCY_HZ` | `430995000UL` | Receiver center frequency in Hz; also supports a `-D` override |
-| `led_drive_pin`, `toggle_button_pin`, `toggle_button_gnd_pin` | `1`, `35`, `37` | Strip PWM, active-low wired button, and switch ground output; strip pin `-1` disables all three |
+| `led_drive_pin`, `toggle_button_pin`, `toggle_button_gnd_pin` | TinyS3: `1`, `35`, `37`; Heltec: `22`, `23`, `-1` | Strip PWM, active-low wired button, switch ground; ground `-1` uses physical GND, strip `-1` disables all three |
+| `onboard_led_pin`, `indicator_pwm_frequency`, `monochrome_indicator_min` | Heltec: `25`, `5000` Hz, `32` | Single-color indication uses the largest RGB channel with a visible minimum for nonzero values |
+| `indicator_pwm_channel`, `indicator_pwm_resolution_bits`, `strip_pwm_channel`, `strip_pwm_resolution_bits` | Heltec: `0`, `8`, `2`, `11` | Independent Arduino LEDC channels/resolutions for the indicator and local strip |
+| `oled_sda_pin`, `oled_scl_pin`, `oled_reset_pin`, `oled_power_pin`, `oled_address` | Heltec: `4`, `15`, `16`, `21`, `0x3C` | Built-in OLED wiring and address |
+| `display_update_interval_ms`, `display_i2c_timeout_ms` | Heltec: `100`, `10` | Minimum screen refresh interval and I2C timeout |
 | `fade_up_ms`, `fade_down_ms`, `fade_brightness_ms` | `500`, `2000`, `300` | Full-scale on/off fades and HomeKit brightness-change duration |
 | `strip_pwm_frequency`, `strip_update_interval_ms`, `strip_gamma` | `20000` Hz, `10`, `2.8` | PWM frequency, minimum fade update interval, and output gamma |
 | `wired_button_debounce_ms` | `20` | Wired-button press debounce |
@@ -204,6 +252,8 @@ Rebuild and upload. Confirm local LED presses produce `Upper Accent` output, and
 
 ## 6. Configure Wi-Fi and Apple Home
 
+This section applies only to TinyS3. Heltec creates no HomeKit accessories and does not run HomeSpan or Wi-Fi.
+
 In the 115200-baud serial monitor, enter `W` followed by Return and follow HomeSpan's Wi-Fi prompts. Credentials are stored in device NVS, not source files. The initial pairing code is **466-37-726**; HomeSpan's serial command `S <eight digits>` changes it.
 
 Pair **Firefly Bridge** in Apple Home (or the bridge name configured in `panel_defs.h`). With the supplied settings it contains a **Firefly Buttons** accessory with two shade buttons and a separate **Upper Accent** light accessory, which controls the local strip including brightness. The light accessory is omitted when `led_drive_pin == -1`. When upgrading from the earlier standalone accessory, remove it from Apple Home and re-pair with this bridge firmware. Assign sofa button 5 (HomeKit button 1) to shade up and sofa button 6 (HomeKit button 2) to shade down. If upgrading from the four-button bridge layout, verify/reassign these actions and re-pair if Apple Home shows stale entries. Replace scenes or automations targeting the old separate LED module with the new Upper Accent light. Kitchen 6 and sofa 3 need no HomeKit button actions.
@@ -246,6 +296,8 @@ The onboard RGB indications are green for mapped presses (including enabled loca
 
 Counters print every ten seconds. Repeated valid frames increase `valid` even when event logs are suppressed. Persistent invalid packets, recoveries, or missing events warrant checking wiring, power, antenna placement, and radio settings. A reception gap over 500 ms can clear gesture state, losing or repeating an event.
 
+On the Heltec, all RGB colors map to its single-color GPIO25 LED. Startup flashes, button activity, fading strip brightness, idle heartbeat, and receiver-fault heartbeat retain their timing and priorities. Color distinctions collapse to the same LED; nonzero values have a minimum PWM level of `monochrome_indicator_min` so the TinyS3's low RGB channel values remain visible. The indicator and strip use independent Arduino LEDC channels; no HomeSpan code is needed. First verify the Heltec OLED, LED, GPIO22 strip output, GPIO23 switch, and CRC-valid RF reception before relying on the replacement hardware.
+
 RF reception and long-hold/release messages have been validated on the project's panels. The integrated HomeKit firmware builds and passes native gesture tests in both configurations, including replay of 917 captured frames. On 2026-12-05, the user confirmed that the uploaded single-only firmware works properly and shortens response delay in Apple Home. No updated latency measurement was supplied; broader range and extended-mode HomeKit gesture validation remain outstanding.
 
 ## 8. Make labels for your layout
@@ -260,14 +312,18 @@ Measure your own keypad's available space and print a paper proof before produci
 
 First distinguish a radio initialization failure from a listening receiver that sees no valid packets. Initialization failures point to SPI wiring, power, or module compatibility. A listening radio with no packets may indicate a different frequency or protocol.
 
+For the Heltec, an initialization/runtime failure includes a diagnostic line with the stage, register address, expected value, actual value, comparison mask, and chip version. Copy that line along with the following failure message. A failed initialization alone does not establish a hardware fault: SX127x LNA gain reads reflect current AGC gain, and FSK receive-mode bit 0 has a [documented upstream readback workaround](https://github.com/jgromes/RadioLib/issues/276). The driver excludes those unreliable bits, still checks writable settings, and verifies PLL lock for receive startup and ModeReady for standby. It does not require RxReady before a keypad transmission: our AGC triggers on a preamble, while RxReady follows AGC completion. The observed idle IRQ value `0x18` indicates PLL lock and the RSSI threshold flag; it passes startup without requiring `0xC0`. The recognized chip version remains `0x12`; other returned versions are reported for investigation.
+
 The project's **431.06 MHz** capture filenames describe the SDR tuning frequency. They are not a measured modem center. Capture analysis suggested an FSK midpoint near **430.995 MHz**, where the CC1101 subsequently received valid packets. Do not use the older, unverified 315 MHz assumption to choose hardware.
 
-For compatible panels, the implemented settings are 2-FSK, 39.871 kbit/s, 57.129 kHz deviation, 270.833 kHz receive bandwidth, sync `0x2DD4`, and fixed 11-byte post-sync packets. Native radio CRC, whitening, and Manchester encoding are disabled; the captured CRC is checked in software. Set `FIREFLY_FREQUENCY_HZ` in `src/pins.h` to adjust the center frequency, or override it in the existing PlatformIO environment, for example:
+For compatible panels, the CC1101 settings are 2-FSK, 39.871 kbit/s, 57.129 kHz deviation, and 270.833 kHz receive bandwidth. The SX1278 uses 39.841257 kbit/s, 56.518555 kHz deviation, and 125 kHz single-side receive bandwidth (250 kHz total). Both use sync `0x2DD4` and fixed 11-byte post-sync packets. Native radio CRC, whitening, and Manchester encoding are disabled; the captured CRC is checked in software. Set `FIREFLY_FREQUENCY_HZ` in `src/pins.h` to adjust the center frequency, or override it in the existing PlatformIO environment, for example:
 
 ```ini
 build_flags =
     -D FIREFLY_FREQUENCY_HZ=430995000UL
 ```
+
+When editing the Heltec environment's `build_flags`, also retain its `-DFIREFLY_BOARD_HELTEC_V2=1` flag.
 
 Change frequency based on measured reception. If the radio format differs, changing panel IDs will not make the current decoder work. Use an SDR to capture individual taps and holds, keep original recordings, avoid clipped samples, and investigate the actual carrier and modulation first. [tools/analyze_panel_iq.py](tools/analyze_panel_iq.py) is an experimental NumPy-based decoder tuned to this project's 1 Msps CU8 captures. It is not a universal Firefly decoder. An existing capture can be analyzed with a Python interpreter that has NumPy:
 
@@ -287,16 +343,19 @@ The [captured button map](captures/panel1-button-map.json) contains messages and
 | `src/panel_defs.h` | Panel IDs/names, local and HomeKit mappings, accessory names/models/manufacturer, and gesture mode |
 | `src/panel_button_map.h` | Derived mapping counts, generated button names, and mapped masks |
 | `src/led_strip_logic.h` | Local RF press routing, PWM fade math, white indicator scale, and wired debounce |
-| `src/led_strip.cpp` | Upper Accent HomeKit light, PWM output, and wired button |
+| `src/led_strip.cpp` | Local strip controller, PWM output, wired button, and TinyS3-only HomeKit light |
 | `src/firefly_packet.h` | Packet format, CRC, and mask names |
 | `src/button_gestures.h` | Gesture recognition and timing |
-| `src/homekit_buttons.cpp` | HomeSpan services and queued notifications |
-| `src/cc1101_receiver.cpp` | Radio configuration and packet reception |
+| `src/homekit_buttons.cpp` | TinyS3-only HomeSpan services and queued notifications |
+| `src/radio_receiver.h`, `src/radio_packet.h` | Board-selected receiver and common packet interface |
+| `src/cc1101_receiver.cpp` | TinyS3 external CC1101 configuration and reception |
+| `src/sx1278_receiver.cpp` | Heltec built-in SX1278 FSK configuration and reception |
+| `src/board_ui.cpp`, `src/packet_display.h` | Board indicator, incremental OLED output, and packet text |
 | `src/main.cpp` | Serial discovery, LED feedback, and main loop |
 
 `panel_button_map.h` calculates mapping counts, button names, and active mapped masks from the configuration. `firefly_packet.h` contains the captured protocol and has no panel-configuration dependency. The former `panel_ids.h` and `homekit_config.h` files have been removed; their definitions now live in `panel_defs.h`.
 
-The native tests cover the project's original panels, two local LED mappings, and two HomeKit shade mappings. Their fixed panel IDs, expected names, selected buttons, timing/brightness expectations, and capture replay expectations must be updated if you customize those values. In particular, the existing white-indicator assertions in `check_led_strip.cpp` use the earlier maximum of 20; update those expectations for the current `indicator_white_max=0x80` before running that test. They do not test RF reception or HomeKit delivery. Build the firmware after configuration changes; use adapted native tests when changing decoding or gesture logic.
+The native tests cover the project's original panels, two local LED mappings, and two HomeKit shade mappings. Their fixed panel IDs, expected names, selected buttons, timing expectations, and capture replay expectations must be updated if you customize those values. White-indicator assertions derive their scale from `indicator_white_max`. Native tests do not prove physical RF reception or HomeKit delivery. Build the firmware after configuration changes; use adapted native tests when changing decoding or gesture logic.
 
 Run the native checks below after aligning their expected values with your configuration:
 
@@ -308,11 +367,33 @@ clang++ -std=c++17 -Wall -Wextra -Werror -Isrc test/check_homekit_buttons.cpp -o
 clang++ -std=c++17 -Wall -Wextra -Werror -Isrc test/check_led_strip.cpp -o /tmp/check_firefly_led
 /tmp/check_firefly_led </dev/null
 python3 test/check_optional_led_config.py
+clang++ -std=c++17 -Wall -Wextra -Werror -Isrc test/check_packet_display.cpp -o /tmp/check_firefly_display
+/tmp/check_firefly_display </dev/null
+clang++ -std=c++17 -Wall -Wextra -Werror -DFIREFLY_BOARD_HELTEC_V2=1 -Itest/sx1278_stubs -Isrc src/sx1278_receiver.cpp test/check_sx1278_receiver.cpp -o /tmp/check_sx1278_receiver
+/tmp/check_sx1278_receiver
+clang++ -std=c++17 -Wall -Wextra -Werror -DFIREFLY_BOARD_HELTEC_V2=1 -Itest/heltec_led_stubs -Isrc src/led_strip.cpp test/check_heltec_led_strip.cpp -o /tmp/check_heltec_led_strip
+/tmp/check_heltec_led_strip
 ```
 
 The optional-strip check compiles and runs isolated configurations for an enabled/disabled strip with zero/two local RF inputs, including mapped RGB masks, RF repeat suppression, the wired hold source, and shade events.
 
+The display regression covers nonsequential button masks, all four event fields, simultaneous buttons, status/unknown messages, text bounds, and invalid-packet suppression of untrusted IDs. The SX1278 regression runs the actual driver against a simulated SPI radio: register setup, packet bytes/RSSI, FIFO recovery, failed readbacks, bounded mode/calibration waits, and absence of transmit modes. It cannot establish real RF reception. Define `FIREFLY_BOARD_HELTEC_V2=1` for native gesture/strip checks to exercise the Heltec configuration; both boards support `FIREFLY_HOMEKIT_EXTENDED_PRESSES=0` and `1`.
+
+The standalone Heltec strip regression compiles the actual controller with Arduino GPIO/PWM stubs and no HomeSpan headers. It exercises boot-held switch handling, debounce, RF repeat suppression, fades, off-press holds, and restoration to full brightness. HomeKit gesture tests cover the portable router, which the standalone Heltec firmware does not call.
+
 The integrated regression replays 917 captured frames: six local LED toggles from kitchen button 6, no HomeKit shade events from those recordings, and no extra local toggles from other buttons/status packets. Synthetic scenarios exercise the sofa local control and both shade mappings in single-only and extended modes. The one-frame command above is a decoder smoke check; running the gesture test without stdin exercises its built-in scenarios without replaying capture files.
+
+### PlatformIO toolbar reports `Cannot read properties of undefined (reading 'id')`
+
+This error can come from PlatformIO's VS Code task registry after adding or switching environments, before compilation starts. On this Mac, the extension log identifies `L.runTask`; a fresh Heltec CLI build and IDE metadata generation succeed. The same symptom is [reported upstream](https://community.platformio.org/t/cannot-read-properties-of-undefined-reading-id/38524).
+
+Run **Developer: Reload Window** from the Command Palette (`Cmd+Shift+P` on macOS). Wait for PlatformIO to finish loading its project tasks, then use **PlatformIO → Project Tasks → heltec_wifi_lora_32_V2 → General → Build**. If needed, quit and reopen VS Code. The explicit terminal build bypasses the extension's toolbar task lookup:
+
+```sh
+~/.platformio/penv/bin/platformio run -e heltec_wifi_lora_32_V2
+```
+
+This symptom does not require changing firmware, platform versions, or pairing data. Recovery of the UI still needs confirmation after reloading.
 
 ### Diagnose WiFi connection failures
 

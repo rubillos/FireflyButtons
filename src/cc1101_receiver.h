@@ -3,15 +3,9 @@
 #include <Arduino.h>
 #include "firefly_packet.h"
 #include "pins.h"
+#include "radio_packet.h"
 
-struct RadioPacket {
-    uint8_t bytes[firefly::packet_length];
-    float rssi_dbm;
-    uint8_t link_quality;
-};
-
-enum class ReceiveResult { none, packet, recovered, error };
-
+#if !FIREFLY_BOARD_HELTEC_V2
 class Cc1101Receiver {
 public:
     bool begin();
@@ -29,3 +23,4 @@ private:
     uint32_t packet_started_ms = 0;
     bool receiving_packet = false;
 };
+#endif

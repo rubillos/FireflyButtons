@@ -1,7 +1,8 @@
 #include <Arduino.h>
 #include <string.h>
 
-#include "cc1101_receiver.h"
+#include "radio_receiver.h"
+#include "board_ui.h"
 #include "firefly_packet.h"
 #include "panel_button_map.h"
 #include "homekit_buttons.h"
@@ -9,7 +10,7 @@
 #include "pins.h"
 
 namespace {
-Cc1101Receiver receiver;
+RadioReceiver receiver;
 bool radio_ready = false;
 uint32_t last_retry_ms = 0;
 uint32_t valid_packets = 0;
@@ -32,14 +33,11 @@ bool button_led_yellow = false;
 bool button_led_red = false;
 
 void flashStartupLed() {
-    pinMode(RGB_PWR, OUTPUT);
-    digitalWrite(RGB_PWR, HIGH);
-    delay(1);
-    rgbLedWrite(RGB_BUILTIN, 0, 0, 0);
+    writeBoardIndicator(0, 0, 0);
     for (uint8_t flash_index = 0; flash_index < startup_flash_count; ++flash_index) {
-        rgbLedWrite(RGB_BUILTIN, led_brightness, 0, led_brightness);
+        writeBoardIndicator(led_brightness, 0, led_brightness);
         delay(startup_flash_ms);
-        rgbLedWrite(RGB_BUILTIN, 0, 0, 0);
+        writeBoardIndicator(0, 0, 0);
         delay(startup_flash_ms);
     }
 }
@@ -81,32 +79,42 @@ void updateButtonLed() {
     switch (button_led_state) {
         case ButtonLedState::off:
             if (next_yellow) {
-                rgbLedWrite(RGB_BUILTIN, led_brightness, led_brightness, 0);
+                writeBoardIndicator(led_brightness, led_brightness, 0);
             } else {
-                rgbLedWrite(RGB_BUILTIN, next_white, next_white, next_white);
+                writeBoardIndicator(next_white, next_white, next_white);
             }
             break;
         case ButtonLedState::pressed:
-            rgbLedWrite(RGB_BUILTIN, 0, led_brightness, 0);
+            writeBoardIndicator(0, led_brightness, 0);
             break;
         case ButtonLedState::held:
-            rgbLedWrite(RGB_BUILTIN, 0, led_brightness, led_brightness);
+            writeBoardIndicator(0, led_brightness, led_brightness);
             break;
         case ButtonLedState::non_homekit:
-            rgbLedWrite(RGB_BUILTIN, 0, 0, led_brightness);
+            writeBoardIndicator(0, 0, led_brightness);
             break;
         case ButtonLedState::receiver_error:
-            rgbLedWrite(RGB_BUILTIN, next_red ? receiver_error_brightness : 0, 0, 0);
+            writeBoardIndicator(next_red ? receiver_error_brightness : 0, 0, 0);
             break;
     }
 }
 
 constexpr const char *event_names[] = {"PRESS", "HOLD", "SHORT_RELEASE", "LONG_RELEASE"};
 
+void printReceiverFailure() {
+#if FIREFLY_BOARD_HELTEC_V2
+    const Sx1278Failure &failure = receiver.failure();
+    Serial.printf("  SX1278 %s: reg=0x%02X expected=0x%02X actual=0x%02X mask=0x%02X version=0x%02X\n",
+                  failure.reason, failure.address, failure.expected, failure.actual,
+                  failure.mask, receiver.version());
+#endif
+}
+
 void printRawPacket(const RadioPacket &raw, const firefly::Packet *packet) {
-    Serial.printf("[%lu ms] %s RSSI=%.1f dBm LQI=%u ",
+    Serial.printf("[%lu ms] %s RSSI=%.1f dBm ",
                   static_cast<unsigned long>(millis()), packet ? "CRC OK" : "INVALID",
-                  raw.rssi_dbm, raw.link_quality);
+                  raw.rssi_dbm);
+    if (raw.has_link_quality) Serial.printf("LQI=%u ", raw.link_quality);
     for (uint8_t value : raw.bytes) Serial.printf("%02X ", value);
     Serial.println();
 }
@@ -123,10 +131,12 @@ void handlePacket(const RadioPacket &raw) {
     firefly::Packet packet;
     if (!firefly::decodePacket(raw.bytes, sizeof(raw.bytes), packet)) {
         ++invalid_packets;
+        showPacketOnDisplay(nullptr, raw.rssi_dbm);
         printRawPacket(raw, nullptr);
         return;
     }
     ++valid_packets;
+    showPacketOnDisplay(&packet, raw.rssi_dbm);
     if (packet.message_type == firefly::status_message_type) {
         printRawPacket(raw, &packet);
         printPanelStatus(packet);
@@ -138,7 +148,9 @@ void handlePacket(const RadioPacket &raw) {
         return;
     }
     handleLedStripPacket(packet);
+#if !FIREFLY_BOARD_HELTEC_V2
     handleHomeKitPacket(packet);
+#endif
     PanelState *previous = nullptr;
     for (PanelState &panel : panels) {
         if (panel.used && panel.panel_id == packet.panel_id) previous = &panel;
@@ -182,12 +194,19 @@ void handlePacket(const RadioPacket &raw) {
 void startReceiver() {
     last_retry_ms = millis();
     radio_ready = receiver.begin();
+    showReceiverOnDisplay(radio_ready);
     if (radio_ready) {
-        Serial.printf("CC1101 version=0x%02X ready at %.6f MHz, 2-FSK, 39.871 kbit/s.\n",
-                      receiver.version(), FIREFLY_FREQUENCY_HZ / 1000000.0);
+        Serial.printf("%s version=0x%02X ready at %.6f MHz, 2-FSK.\n",
+                      receiver_name, receiver.version(), FIREFLY_FREQUENCY_HZ / 1000000.0);
         Serial.println("Listening for packets; repeated events are suppressed.");
     } else {
-        Serial.println("CC1101 initialization failed. Check 3.3 V, ground, SPI wiring and module crystal. Retrying.");
+        printReceiverFailure();
+#if FIREFLY_BOARD_HELTEC_V2
+        Serial.println("SX1278 initialization failed; retrying. See register diagnostic above.");
+#else
+        Serial.printf("%s initialization failed. Check board, power and radio wiring. Retrying.\n",
+                      receiver_name);
+#endif
     }
 }
 }  // namespace
@@ -195,13 +214,25 @@ void startReceiver() {
 void setup() {
     Serial.begin(115200);
     initializeLedStripPins();
+    beginBoardUi();
     flashStartupLed();
 
-    Serial.println("Firefly Buttons starting on TinyS3.");
+    Serial.printf("Firefly Buttons starting on %s.\n", board_name);
+#if FIREFLY_BOARD_HELTEC_V2
+    Serial.printf("Built-in SX1278 SPI: MOSI=%u MISO=%u SCK=%u CS=%u RESET=%u DIO0=%u\n",
+                  sx1278_mosi_pin, sx1278_miso_pin, sx1278_sck_pin,
+                  sx1278_cs_pin, sx1278_reset_pin, sx1278_dio0_pin);
+#else
     Serial.printf("SPI pins: MOSI=%u MISO=%u SCK=%u CS=%u GDO0=%u\n",
                   cc1101_mosi_pin, cc1101_miso_pin, cc1101_sck_pin,
                   cc1101_cs_pin, cc1101_gdo0_pin);
+#endif
+#if FIREFLY_BOARD_HELTEC_V2
+    beginLedStrip();
+    Serial.println("Local receiver mode: HomeSpan, HomeKit and WiFi are disabled.");
+#else
     beginHomeKit();
+#endif
     startReceiver();
 }
 
@@ -217,14 +248,19 @@ void loop() {
             case ReceiveResult::error:
                 radio_ready = false;
                 last_retry_ms = millis();
-                Serial.println("CC1101 SPI/state error; receiver will restart.");
+                showReceiverOnDisplay(false);
+                printReceiverFailure();
+                Serial.printf("%s SPI/state error; receiver will restart.\n", receiver_name);
                 break;
             case ReceiveResult::none: break;
         }
     }
     pollLedStrip();
     updateButtonLed();
+#if !FIREFLY_BOARD_HELTEC_V2
     pollHomeKit();
+#endif
+    pollBoardDisplay();
     if (millis() - last_summary_ms >= status_interval_ms) {
         last_summary_ms = millis();
         Serial.printf("Receiver=%s valid=%lu invalid=%lu recoveries=%lu\n",

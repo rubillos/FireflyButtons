@@ -3,6 +3,7 @@
 #include <SPI.h>
 #include "pins.h"
 
+#if !FIREFLY_BOARD_HELTEC_V2
 namespace {
 constexpr uint8_t reset_command = 0x30;
 constexpr uint8_t receive_command = 0x34;
@@ -167,6 +168,7 @@ ReceiveResult Cc1101Receiver::poll(RadioPacket &packet) {
         const int raw_rssi = fifo_bytes[firefly::packet_length];
         packet.rssi_dbm = (raw_rssi >= 128 ? raw_rssi - 256 : raw_rssi) / 2.0f - 74.0f;
         packet.link_quality = fifo_bytes[firefly::packet_length + 1] & 0x7F;
+        packet.has_link_quality = true;
         return restartReceive() ? ReceiveResult::packet : ReceiveResult::error;
     }
     if (digitalRead(cc1101_gdo0_pin) == HIGH && !receiving_packet) {
@@ -178,3 +180,4 @@ ReceiveResult Cc1101Receiver::poll(RadioPacket &packet) {
     }
     return ReceiveResult::none;
 }
+#endif

@@ -2,24 +2,66 @@
 
 #include <stdint.h>
 
+#ifndef FIREFLY_BOARD_HELTEC_V2
+#define FIREFLY_BOARD_HELTEC_V2 0
+#endif
+static_assert(FIREFLY_BOARD_HELTEC_V2 == 0 || FIREFLY_BOARD_HELTEC_V2 == 1,
+              "Unsupported board selection");
+
+#if FIREFLY_BOARD_HELTEC_V2
+constexpr char board_name[] = "Heltec WiFi LoRa 32 V2";
+constexpr char receiver_name[] = "SX1278";
+constexpr uint8_t sx1278_cs_pin = 18;
+constexpr uint8_t sx1278_reset_pin = 14;
+constexpr uint8_t sx1278_dio0_pin = 26;
+constexpr uint8_t sx1278_miso_pin = 19;
+constexpr uint8_t sx1278_mosi_pin = 27;
+constexpr uint8_t sx1278_sck_pin = 5;
+
+constexpr uint8_t onboard_led_pin = 25;
+constexpr uint16_t indicator_pwm_frequency = 5000;
+constexpr uint8_t indicator_pwm_channel = 0;
+constexpr uint8_t indicator_pwm_resolution_bits = 8;
+// Distinct channels for independently configured indicator and strip PWM.
+constexpr uint8_t strip_pwm_channel = 2;
+constexpr uint8_t strip_pwm_resolution_bits = 11;
+// Make RGB level 0x01 visible on the single-color LED; zero remains off.
+constexpr uint8_t monochrome_indicator_min = 32;
+constexpr uint8_t oled_sda_pin = 4;
+constexpr uint8_t oled_scl_pin = 15;
+constexpr uint8_t oled_reset_pin = 16;
+constexpr uint8_t oled_power_pin = 21;
+constexpr uint8_t oled_address = 0x3C;
+constexpr uint32_t display_update_interval_ms = 100;
+constexpr uint16_t display_i2c_timeout_ms = 10;
+
+// GPIO32/33 are occupied by the onboard 32.768 kHz crystal.
+constexpr int8_t led_drive_pin = 22;
+constexpr uint8_t toggle_button_pin = 23;
+// -1 means the switch connects to a physical GND pin, not a GPIO output.
+constexpr int8_t toggle_button_gnd_pin = -1;
+#else
+constexpr char board_name[] = "TinyS3";
+constexpr char receiver_name[] = "CC1101";
 constexpr uint8_t cc1101_cs_pin = 0;
 constexpr uint8_t cc1101_gdo0_pin = 21;
 constexpr uint8_t cc1101_miso_pin = 5;
 constexpr uint8_t cc1101_mosi_pin = 4;
 constexpr uint8_t cc1101_sck_pin = 2;
 
-// Initial estimate from SDR captures; assumes a 26 MHz module crystal.
-#ifndef FIREFLY_FREQUENCY_HZ
-#define FIREFLY_FREQUENCY_HZ 430995000UL
-#endif
-
 // Set to -1 to omit the local strip and its HomeKit accessory.
 constexpr int8_t led_drive_pin = 1;
-constexpr bool led_strip_enabled = led_drive_pin != -1;
 // Ignored entirely when led_drive_pin is -1.
 constexpr uint8_t toggle_button_pin = 35;
 // Other side of the momentary switch; driven low during startup.
-constexpr uint8_t toggle_button_gnd_pin = 37;
+constexpr int8_t toggle_button_gnd_pin = 37;
+#endif
+constexpr bool led_strip_enabled = led_drive_pin != -1;
+
+// Initial estimate from SDR captures, live-validated with the CC1101.
+#ifndef FIREFLY_FREQUENCY_HZ
+#define FIREFLY_FREQUENCY_HZ 430995000UL
+#endif
 
 // Full-scale on/off fade times and duration of HomeKit brightness changes.
 constexpr uint32_t fade_up_ms = 500;
@@ -45,7 +87,7 @@ constexpr uint8_t wifi_retry_steps = 3;
 // 15 dBm restored WiFi connection on this USB-powered TinyS3 (2026-12-12).
 constexpr int8_t wifi_tx_power_quarter_dbm = 60;
 
-// Onboard RGB indication and startup flashes.
+// Onboard indication and startup flashes (RGB colors collapse on Heltec).
 constexpr uint8_t led_brightness = 0x01;
 constexpr uint8_t indicator_white_max = 0x80;
 constexpr uint8_t startup_flash_count = 10;

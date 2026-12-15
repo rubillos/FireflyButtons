@@ -26,9 +26,9 @@ std::string packetAgeLabel(const firefly::PacketReceptionAge &age) {
 
 void checkPacketReceptionAge() {
     firefly::PacketReceptionAge age;
-    assert(packetAgeLabel(age) == "--s");
+    assert(packetAgeLabel(age).empty());
     age.update(123000);
-    assert(packetAgeLabel(age) == "--s");
+    assert(packetAgeLabel(age).empty());
     age.onPacket(200000);
     assert(packetAgeLabel(age) == "0s");
     age.update(200999);
@@ -103,14 +103,14 @@ void checkInvalidAndReceiverState() {
     assert(std::string(invalid.lines[2]) == "INVALID");
     assert(text.find("INVALID") != std::string::npos);
     assert(text.find("TX:") == std::string::npos);
-    assert(text.find("Btn:") == std::string::npos);
+    assert(text.find("Button:") == std::string::npos);
     assert(std::string(invalid.lines[3]).empty());
     assert(std::string(invalid.lines[4]).empty());
-    assert(flatten(firefly::receiverDisplayText(true)).find("Listening") != std::string::npos);
+    assert(flatten(firefly::receiverDisplayText(true)).find("Listening...") != std::string::npos);
     assert(flatten(firefly::receiverDisplayText(false)).find("offline") != std::string::npos);
     const auto listening = firefly::receiverDisplayText(true);
     const auto offline = firefly::receiverDisplayText(false);
-    assert(std::string(listening.lines[2]) == "Listening");
+    assert(std::string(listening.lines[2]) == "Listening...");
     assert(std::string(listening.lines[3]).empty());
     assert(std::string(offline.lines[2]) == "Receiver offline");
     assert(std::string(offline.lines[3]) == "Retrying radio...");
@@ -128,7 +128,7 @@ void checkButtonNumbersAndEvents() {
             checkBounds(display);
             assert(std::string(display.lines[2]) == "VALID: -82.5dBm");
             assert(std::string(display.lines[3]) == "TX: EAF958 (SOFA)");
-            assert(std::string(display.lines[4]) == "Btn: " + std::to_string(button_index + 1));
+            assert(std::string(display.lines[4]) == "Button: " + std::to_string(button_index + 1));
             assert(std::string(display.lines[5]) == event_names[event_index]);
         }
     }
@@ -136,14 +136,14 @@ void checkButtonNumbersAndEvents() {
     auto display = firefly::packetDisplayText(&simultaneous, -82.5f);
     checkBounds(display);
     assert(std::string(display.lines[3]) == "TX: 001234");
-    assert(std::string(display.lines[4]) == "Btn: 1,2,3,4,5,6,7,8");
+    assert(std::string(display.lines[4]) == "Button: 1-8");
     assert(std::string(display.lines[5]) == "PRESS HOLD SREL LREL");
 
     firefly::Packet empty{0xEAF97F, firefly::button_message_type, {0, 0, 0, 0}};
     display = firefly::packetDisplayText(&empty, -82.5f);
     checkBounds(display);
     assert(std::string(display.lines[3]) == "TX: EAF97F (KITCHEN)");
-    assert(std::string(display.lines[4]) == "Btn: none");
+    assert(std::string(display.lines[4]) == "Button: none");
     assert(std::string(display.lines[5]) == "NO BUTTON EVENT");
 }
 
@@ -166,7 +166,7 @@ void checkOtherValidMessageTypes() {
     assert(std::string(display.lines[4]) == "STATUS (A5)");
     assert(std::string(display.lines[5]) == "Battery: 65.535V");
     assert(text.find("FF FF FF FF") == std::string::npos);
-    assert(text.find("Btn:") == std::string::npos);
+    assert(text.find("Button:") == std::string::npos);
 
     packet = {0xEAF97F, firefly::status_message_type, {0x00, 0x80, 0x0C, 0x0C}};
     display = firefly::packetDisplayText(&packet, -82.5f);
@@ -183,7 +183,7 @@ void checkOtherValidMessageTypes() {
     assert(std::string(display.lines[4]) == "STATUS (A5)");
     assert(std::string(display.lines[5]) == "Battery: 3.011V");
     assert(text.find("00 80 C3 0B") == std::string::npos);
-    assert(text.find("Btn:") == std::string::npos);
+    assert(text.find("Button:") == std::string::npos);
 
     packet.message_type = 0x42;
     display = firefly::packetDisplayText(&packet, -82.5f);
@@ -192,7 +192,7 @@ void checkOtherValidMessageTypes() {
     assert(std::string(display.lines[5]) == "00 80 C3 0B");
     assert(text.find("Battery:") == std::string::npos);
     assert(text.find("INVALID") == std::string::npos);
-    assert(text.find("Btn:") == std::string::npos);
+    assert(text.find("Button:") == std::string::npos);
 }
 
 void replayCapturedPackets() {
@@ -212,9 +212,9 @@ void replayCapturedPackets() {
         assert(std::string(display.lines[3]) == (packet.panel_id == 0xEAF97F ?
                "TX: EAF97F (KITCHEN)" : "TX: EAF958 (SOFA)"));
         if (packet.message_type == firefly::button_message_type) {
-            assert(text.find("Btn:") != std::string::npos);
+            assert(text.find("Button:") != std::string::npos);
         } else {
-            assert(text.find("Btn:") == std::string::npos);
+            assert(text.find("Button:") == std::string::npos);
         }
         ++checked;
     }

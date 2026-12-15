@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 #include "pins.h"
-#if !FIREFLY_BOARD_HELTEC_V2
+#if !FIREFLY_STANDALONE_RECEIVER
 #include <HomeSpan.h>
 #endif
 #include "led_strip_logic.h"
@@ -12,11 +12,11 @@ firefly::LedStripButtonRouter router;
 firefly::LedStripWiredButton wired_button;
 
 struct UpperAccent
-#if !FIREFLY_BOARD_HELTEC_V2
+#if !FIREFLY_STANDALONE_RECEIVER
     : Service::LightBulb
 #endif
 {
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
     bool on_value = false;
     float brightness_value = 100;
 #else
@@ -24,7 +24,7 @@ struct UpperAccent
     SpanCharacteristic *brightness = new Characteristic::Brightness(100);
 #endif
     // UpperAccent is only constructed when led_strip_enabled is true.
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
     bool pwm_ready = false;
 #else
     LedPin output{static_cast<uint8_t>(led_drive_pin), 0, firefly::LedStripFade::pwm_frequency};
@@ -34,7 +34,7 @@ struct UpperAccent
     float last_duty = 0;
 
     UpperAccent() {
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
         // Reserve an independent PWM channel from the onboard indicator.
         pwm_ready = ledcAttachChannel(led_drive_pin, strip_pwm_frequency,
                                       strip_pwm_resolution_bits, strip_pwm_channel);
@@ -48,7 +48,7 @@ struct UpperAccent
         if (!output_ready) Serial.printf("ERROR: %s PWM initialization failed.\n", firefly::led_strip_name);
     }
 
-#if !FIREFLY_BOARD_HELTEC_V2
+#if !FIREFLY_STANDALONE_RECEIVER
     boolean update() override {
         off_hold.cancel();
         fade.set(on->getNewVal<bool>(), brightness->getNewVal<float>(),
@@ -58,7 +58,7 @@ struct UpperAccent
 #endif
 
     bool isOn() const {
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
         return on_value;
 #else
         return on->getVal<bool>();
@@ -66,7 +66,7 @@ struct UpperAccent
     }
 
     void setOn(bool value) {
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
         on_value = value;
 #else
         on->setVal(value);
@@ -74,7 +74,7 @@ struct UpperAccent
     }
 
     float brightnessValue() const {
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
         return brightness_value;
 #else
         return brightness->getVal<float>();
@@ -82,7 +82,7 @@ struct UpperAccent
     }
 
     void setBrightness(float value) {
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
         brightness_value = value;
 #else
         brightness->setVal(value);
@@ -125,7 +125,7 @@ struct UpperAccent
         fade.tick(now_ms);
         const float duty = fade.duty();
         if (duty != last_duty) {
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
             if (pwm_ready) {
                 constexpr uint32_t maximum_duty = (1UL << strip_pwm_resolution_bits) - 1;
                 ledcWrite(led_drive_pin,
@@ -157,8 +157,8 @@ void initializeLedStripPins() {
 
 void beginLedStrip() {
     if constexpr (!led_strip_enabled) return;
-    // TinyS3 callers create the bridged light accessory first. Heltec instead
-    // constructs a local controller with no HomeKit services or characteristics.
+    // TinyS3 callers create the bridged light accessory first. Standalone
+    // boards construct a local controller with no HomeKit services.
     strip = new UpperAccent();
     Serial.printf("%s: MOSFET PWM GPIO%d, active-low toggle button GPIO%u, switch ground ",
                   firefly::led_strip_name, led_drive_pin, toggle_button_pin);

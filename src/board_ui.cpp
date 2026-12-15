@@ -3,7 +3,7 @@
 #include <Arduino.h>
 #include "pins.h"
 
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
 #include <Adafruit_SSD1306.h>
 #include <Fonts/Picopixel.h>
 #include <Wire.h>
@@ -41,6 +41,30 @@ bool sendDisplayCommand(const uint8_t *commands, size_t length) {
     return Wire.endTransmission() == 0;
 }
 
+bool sendDisplayData(const uint8_t *data, size_t length) {
+    Wire.beginTransmission(oled_address);
+    Wire.write(static_cast<uint8_t>(0x40));
+    Wire.write(data, length);
+    return Wire.endTransmission() == 0;
+}
+
+bool clearDisplayMemory() {
+    // Adafruit begin() ends with DISPLAYON without transferring its cleared
+    // framebuffer. Blank controller RAM first so it cannot show power-up data.
+    const uint8_t clear_commands[] = {
+        SSD1306_DISPLAYOFF, SSD1306_MEMORYMODE, 0,
+        SSD1306_COLUMNADDR, 0, oled_width - 1,
+        SSD1306_PAGEADDR, 0, oled_height / 8 - 1,
+    };
+    if (!sendDisplayCommand(clear_commands, sizeof(clear_commands))) return false;
+    const uint8_t blank_data[display_chunk_bytes] = {};
+    for (uint16_t offset = 0; offset < oled_width * oled_height / 8;
+         offset += sizeof(blank_data)) {
+        if (!sendDisplayData(blank_data, sizeof(blank_data))) return false;
+    }
+    return true;
+}
+
 void drawDisplayHeader() {
     int16_t bounds_x = 0;
     int16_t bounds_y = 0;
@@ -76,22 +100,25 @@ void drawDisplayHeader() {
 #endif
 
 void beginBoardUi() {
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
     pinMode(onboard_led_pin, OUTPUT);
     digitalWrite(onboard_led_pin, LOW);
     // The existing startup flashes use full-brightness digital GPIO first.
     // This checks the LED path independently of PWM without adding a delay.
     Serial.printf("Status LED: GPIO%u active HIGH; startup flashes use direct GPIO.\n",
                   onboard_led_pin);
-    // Vext is switched by a P-channel MOSFET and enables the OLED when LOW.
-    pinMode(oled_power_pin, OUTPUT);
-    digitalWrite(oled_power_pin, LOW);
-    pinMode(oled_reset_pin, OUTPUT);
-    digitalWrite(oled_reset_pin, HIGH);
-    delay(1);
-    digitalWrite(oled_reset_pin, LOW);
+    // Heltec has reset and active-LOW Vext; LILYGO's OLED has neither GPIO.
+    // Hold reset LOW before enabling power where those controls are present.
+    if constexpr (oled_reset_pin >= 0) {
+        pinMode(oled_reset_pin, OUTPUT);
+        digitalWrite(oled_reset_pin, LOW);
+    }
+    if constexpr (oled_power_pin >= 0) {
+        pinMode(oled_power_pin, OUTPUT);
+        digitalWrite(oled_power_pin, LOW);
+    }
     delay(10);
-    digitalWrite(oled_reset_pin, HIGH);
+    if constexpr (oled_reset_pin >= 0) digitalWrite(oled_reset_pin, HIGH);
     delay(10);
     if (!Wire.begin(oled_sda_pin, oled_scl_pin, oled_i2c_clock)) {
         Serial.println("OLED I2C initialization failed; continuing without display.");
@@ -100,8 +127,9 @@ void beginBoardUi() {
     Wire.setTimeOut(display_i2c_timeout_ms);
     Wire.beginTransmission(oled_address);
     if (Wire.endTransmission() != 0 ||
+        !clearDisplayMemory() ||
         !display.begin(SSD1306_SWITCHCAPVCC, oled_address, false, false)) {
-        Serial.println("OLED not found or allocation failed; continuing without display.");
+        Serial.println("OLED not found, clear or allocation failed; continuing without display.");
         return;
     }
     display.setTextSize(1);
@@ -121,7 +149,7 @@ void beginBoardUi() {
 }
 
 void enableBoardIndicatorPwm() {
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
     indicator_pwm_ready = ledcAttachChannel(onboard_led_pin, indicator_pwm_frequency,
                                            indicator_pwm_resolution_bits, indicator_pwm_channel);
     indicator_pwm_reported = false;
@@ -136,7 +164,7 @@ void enableBoardIndicatorPwm() {
 }
 
 void writeBoardIndicator(uint8_t red, uint8_t green, uint8_t blue) {
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
     uint8_t brightness = red > green ? red : green;
     if (blue > brightness) brightness = blue;
     if (brightness != 0 && brightness < monochrome_indicator_min) {
@@ -167,7 +195,7 @@ void writeBoardIndicator(uint8_t red, uint8_t green, uint8_t blue) {
 }
 
 void showPacketOnDisplay(const firefly::Packet *packet, float rssi_dbm) {
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
     // Both valid and invalid complete frames, including RF repeats, count.
     packet_age.onPacket(millis());
     pending_text = firefly::packetDisplayText(packet, rssi_dbm);
@@ -179,7 +207,7 @@ void showPacketOnDisplay(const firefly::Packet *packet, float rssi_dbm) {
 }
 
 void showReceiverOnDisplay(bool ready) {
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
     pending_text = firefly::receiverDisplayText(ready);
 #else
     (void)ready;
@@ -187,7 +215,7 @@ void showReceiverOnDisplay(bool ready) {
 }
 
 void pollBoardDisplay() {
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
     packet_age.update(millis());
     packet_age.format(pending_text.packet_age, sizeof(pending_text.packet_age));
     if (!display_ready) return;
@@ -218,10 +246,7 @@ void pollBoardDisplay() {
             return;
         }
     }
-    Wire.beginTransmission(oled_address);
-    Wire.write(static_cast<uint8_t>(0x40));
-    Wire.write(display.getBuffer() + display_offset, display_chunk_bytes);
-    if (Wire.endTransmission() != 0) {
+    if (!sendDisplayData(display.getBuffer() + display_offset, display_chunk_bytes)) {
         displayFailed();
         return;
     }

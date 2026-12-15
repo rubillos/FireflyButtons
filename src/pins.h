@@ -5,14 +5,20 @@
 #ifndef FIREFLY_BOARD_HELTEC_V2
 #define FIREFLY_BOARD_HELTEC_V2 0
 #endif
+#ifndef FIREFLY_BOARD_LILYGO_LORA32
+#define FIREFLY_BOARD_LILYGO_LORA32 0
+#endif
 static_assert(FIREFLY_BOARD_HELTEC_V2 == 0 || FIREFLY_BOARD_HELTEC_V2 == 1,
               "Unsupported board selection");
+static_assert(FIREFLY_BOARD_LILYGO_LORA32 == 0 || FIREFLY_BOARD_LILYGO_LORA32 == 1,
+              "Unsupported board selection");
+static_assert(!(FIREFLY_BOARD_HELTEC_V2 && FIREFLY_BOARD_LILYGO_LORA32),
+              "Select only one receiver board");
+#define FIREFLY_STANDALONE_RECEIVER (FIREFLY_BOARD_HELTEC_V2 || FIREFLY_BOARD_LILYGO_LORA32)
 
-#if FIREFLY_BOARD_HELTEC_V2
-constexpr char board_name[] = "Heltec WiFi LoRa 32 V2";
+#if FIREFLY_STANDALONE_RECEIVER
 constexpr char receiver_name[] = "SX1278";
 constexpr uint8_t sx1278_cs_pin = 18;
-constexpr uint8_t sx1278_reset_pin = 14;
 constexpr uint8_t sx1278_dio0_pin = 26;
 constexpr uint8_t sx1278_miso_pin = 19;
 constexpr uint8_t sx1278_mosi_pin = 27;
@@ -27,17 +33,35 @@ constexpr uint8_t strip_pwm_channel = 2;
 constexpr uint8_t strip_pwm_resolution_bits = 11;
 // Make RGB level 0x01 visible on the single-color LED; zero remains off.
 constexpr uint8_t monochrome_indicator_min = 32;
-constexpr uint8_t oled_sda_pin = 4;
-constexpr uint8_t oled_scl_pin = 15;
-constexpr uint8_t oled_reset_pin = 16;
-constexpr uint8_t oled_power_pin = 21;
 constexpr uint8_t oled_address = 0x3C;
 constexpr uint32_t display_update_interval_ms = 100;
 constexpr uint16_t display_i2c_timeout_ms = 10;
 
+#if FIREFLY_BOARD_HELTEC_V2
+constexpr char board_name[] = "Heltec WiFi LoRa 32 V2";
+constexpr uint8_t sx1278_reset_pin = 14;
+constexpr uint8_t oled_sda_pin = 4;
+constexpr uint8_t oled_scl_pin = 15;
+constexpr int8_t oled_reset_pin = 16;
+constexpr int8_t oled_power_pin = 21;
 // GPIO32/33 are occupied by the onboard 32.768 kHz crystal.
 constexpr int8_t led_drive_pin = 22;
 constexpr uint8_t toggle_button_pin = 23;
+#else
+// LILYGO T3 V1.6.1 / LoRa32 V2.1_1.6, 433 MHz SX1278 version.
+constexpr char board_name[] = "LILYGO LoRa32 T3 V1.6.1";
+constexpr uint8_t sx1278_reset_pin = 23;
+constexpr uint8_t oled_sda_pin = 21;
+constexpr uint8_t oled_scl_pin = 22;
+// The OLED is always powered and has no GPIO reset on this revision.
+// Do not use the installed Arduino variant's stale OLED_RST=16 definition.
+constexpr int8_t oled_reset_pin = -1;
+constexpr int8_t oled_power_pin = -1;
+// These header pins also reach SD DAT1/CS: keep the SD slot empty.
+// GPIO16/17 are internal flash signals on the ESP32-PICO-D4 revision.
+constexpr int8_t led_drive_pin = 4;
+constexpr uint8_t toggle_button_pin = 13;
+#endif
 // -1 means the switch connects to a physical GND pin, not a GPIO output.
 constexpr int8_t toggle_button_gnd_pin = -1;
 #else
@@ -87,14 +111,14 @@ constexpr uint8_t wifi_retry_steps = 3;
 // 15 dBm restored WiFi connection on this USB-powered TinyS3 (2026-12-12).
 constexpr int8_t wifi_tx_power_quarter_dbm = 60;
 
-// Onboard indication and startup flashes (RGB colors collapse on Heltec).
-constexpr uint8_t led_brightness = 0x01;
-constexpr uint8_t indicator_white_max = 0x80;
+// Onboard indication and startup flashes (single-color on standalone boards).
+constexpr uint8_t led_brightness = FIREFLY_STANDALONE_RECEIVER ? 0xFF : 0x01;
+constexpr uint8_t indicator_white_max = FIREFLY_STANDALONE_RECEIVER ? 0xFF : 0x80;
 constexpr uint8_t startup_flash_count = 10;
 constexpr uint32_t startup_flash_ms = 100;
 constexpr uint32_t off_flash_period_ms = 3000;
 constexpr uint32_t off_flash_duration_ms = 30;
-constexpr uint8_t receiver_error_brightness = 0x08;
+constexpr uint8_t receiver_error_brightness = FIREFLY_STANDALONE_RECEIVER ? 0xFF : 0x08;
 constexpr uint32_t receiver_error_flash_period_ms = 1000;
 constexpr uint32_t receiver_error_flash_duration_ms = 30;
 

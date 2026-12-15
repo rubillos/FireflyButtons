@@ -25,7 +25,7 @@ public:
 
     void format(char *buffer, size_t capacity) const {
         if (!seen_packet) {
-            snprintf(buffer, capacity, "--s");
+            if (capacity > 0) buffer[0] = '\0';
         } else {
             snprintf(buffer, capacity, "%llus", static_cast<unsigned long long>(elapsed_ms / 1000));
         }
@@ -41,7 +41,7 @@ private:
 struct PacketDisplayText {
     // Title, blank row, then four rows of packet/receiver details.
     char lines[6][22] = {};
-    char packet_age[24] = "--s";
+    char packet_age[24] = {};
 };
 
 inline PacketDisplayText packetDisplayText(const Packet *packet, float rssi_dbm) {
@@ -74,18 +74,24 @@ inline PacketDisplayText packetDisplayText(const Packet *packet, float rssi_dbm)
     }
     const uint8_t button_mask = packet->data[0] | packet->data[1] |
                                 packet->data[2] | packet->data[3];
-    size_t written = static_cast<size_t>(snprintf(text.lines[4], sizeof(text.lines[4]), "Btn: "));
+    size_t written = static_cast<size_t>(snprintf(text.lines[4], sizeof(text.lines[4]), "Button: "));
     bool first_button = true;
-    for (size_t button_index = 0; button_index < sizeof(button_masks); ++button_index) {
-        if (!(button_mask & button_masks[button_index])) continue;
-        written += static_cast<size_t>(snprintf(text.lines[4] + written,
-                                               sizeof(text.lines[4]) - written,
-                                               "%s%u", first_button ? "" : ",",
-                                               static_cast<unsigned>(button_index + 1)));
+    if (button_mask == 0xFF) {
+        // Eight comma-separated numbers would exceed the 21-character row.
+        snprintf(text.lines[4], sizeof(text.lines[4]), "Button: 1-8");
         first_button = false;
+    } else {
+        for (size_t button_index = 0; button_index < sizeof(button_masks); ++button_index) {
+            if (!(button_mask & button_masks[button_index])) continue;
+            written += static_cast<size_t>(snprintf(text.lines[4] + written,
+                                                   sizeof(text.lines[4]) - written,
+                                                   "%s%u", first_button ? "" : ",",
+                                                   static_cast<unsigned>(button_index + 1)));
+            first_button = false;
+        }
     }
     if (first_button) {
-        snprintf(text.lines[4], sizeof(text.lines[4]), "Btn: none");
+        snprintf(text.lines[4], sizeof(text.lines[4]), "Button: none");
         snprintf(text.lines[5], sizeof(text.lines[5]), "NO BUTTON EVENT");
         return text;
     }
@@ -123,7 +129,7 @@ inline PacketDisplayText packetDisplayText(const Packet *packet, float rssi_dbm)
 inline PacketDisplayText receiverDisplayText(bool ready) {
     PacketDisplayText text;
     snprintf(text.lines[0], sizeof(text.lines[0]), "Firefly Decoder");
-    snprintf(text.lines[2], sizeof(text.lines[2]), "%s", ready ? "Listening" : "Receiver offline");
+    snprintf(text.lines[2], sizeof(text.lines[2]), "%s", ready ? "Listening..." : "Receiver offline");
     if (!ready) snprintf(text.lines[3], sizeof(text.lines[3]), "Retrying radio...");
     return text;
 }

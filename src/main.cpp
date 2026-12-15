@@ -102,7 +102,7 @@ void updateButtonLed() {
 constexpr const char *event_names[] = {"PRESS", "HOLD", "SHORT_RELEASE", "LONG_RELEASE"};
 
 void printReceiverFailure() {
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
     const Sx1278Failure &failure = receiver.failure();
     Serial.printf("  SX1278 %s: reg=0x%02X expected=0x%02X actual=0x%02X mask=0x%02X version=0x%02X\n",
                   failure.reason, failure.address, failure.expected, failure.actual,
@@ -148,7 +148,7 @@ void handlePacket(const RadioPacket &raw) {
         return;
     }
     handleLedStripPacket(packet);
-#if !FIREFLY_BOARD_HELTEC_V2
+#if !FIREFLY_STANDALONE_RECEIVER
     handleHomeKitPacket(packet);
 #endif
     PanelState *previous = nullptr;
@@ -201,7 +201,7 @@ void startReceiver() {
         Serial.println("Listening for packets; repeated events are suppressed.");
     } else {
         printReceiverFailure();
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
         Serial.println("SX1278 initialization failed; retrying. See register diagnostic above.");
 #else
         Serial.printf("%s initialization failed. Check board, power and radio wiring. Retrying.\n",
@@ -219,7 +219,7 @@ void setup() {
     enableBoardIndicatorPwm();
 
     Serial.printf("Firefly Buttons starting on %s.\n", board_name);
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
     Serial.printf("Built-in SX1278 SPI: MOSI=%u MISO=%u SCK=%u CS=%u RESET=%u DIO0=%u\n",
                   sx1278_mosi_pin, sx1278_miso_pin, sx1278_sck_pin,
                   sx1278_cs_pin, sx1278_reset_pin, sx1278_dio0_pin);
@@ -228,7 +228,7 @@ void setup() {
                   cc1101_mosi_pin, cc1101_miso_pin, cc1101_sck_pin,
                   cc1101_cs_pin, cc1101_gdo0_pin);
 #endif
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
     beginLedStrip();
     Serial.println("Local receiver mode: HomeSpan, HomeKit and WiFi are disabled.");
 #else
@@ -258,7 +258,7 @@ void loop() {
     }
     pollLedStrip();
     updateButtonLed();
-#if !FIREFLY_BOARD_HELTEC_V2
+#if !FIREFLY_STANDALONE_RECEIVER
     pollHomeKit();
 #endif
     pollBoardDisplay();

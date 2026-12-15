@@ -3,7 +3,7 @@
 #include <SPI.h>
 #include "pins.h"
 
-#if !FIREFLY_BOARD_HELTEC_V2
+#if !FIREFLY_STANDALONE_RECEIVER
 namespace {
 constexpr uint8_t reset_command = 0x30;
 constexpr uint8_t receive_command = 0x34;

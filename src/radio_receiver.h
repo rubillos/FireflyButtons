@@ -2,7 +2,7 @@
 
 #include "pins.h"
 
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
 #include "sx1278_receiver.h"
 using RadioReceiver = Sx1278Receiver;
 #else

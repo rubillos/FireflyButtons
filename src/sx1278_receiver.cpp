@@ -1,6 +1,6 @@
 #include "sx1278_receiver.h"
 
-#if FIREFLY_BOARD_HELTEC_V2
+#if FIREFLY_STANDALONE_RECEIVER
 
 #include <SPI.h>
 
@@ -28,8 +28,8 @@ struct RegisterSetting {
     uint8_t mask = 0xFF;
 };
 
-// Semtech SX1276/77/78/79 datasheet, FSK register map. The Heltec V2 uses
-// a 32 MHz crystal. No LoRa framing, native CRC, whitening, or Manchester.
+// Semtech SX1276/77/78/79 datasheet, FSK register map. These settings assume
+// a 32 MHz radio crystal. No native CRC, whitening, or Manchester.
 // Fixed mode preserves all 11 captured post-sync bytes, including 0A and CRC.
 constexpr RegisterSetting settings[] = {
     {0x02, 0x03}, {0x03, 0x23}, {0x5D, 0x03, 0x0F},  // 39.841257 kbit/s
@@ -227,4 +227,4 @@ ReceiveResult Sx1278Receiver::poll(RadioPacket &packet) {
     return ReceiveResult::none;
 }
 
-#endif  // FIREFLY_BOARD_HELTEC_V2
+#endif  // FIREFLY_STANDALONE_RECEIVER

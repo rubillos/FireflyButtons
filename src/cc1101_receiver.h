@@ -5,7 +5,7 @@
 #include "pins.h"
 #include "radio_packet.h"
 
-#if !FIREFLY_BOARD_HELTEC_V2
+#if !FIREFLY_STANDALONE_RECEIVER
 class Cc1101Receiver {
 public:
     bool begin();

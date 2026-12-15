@@ -12,7 +12,7 @@ struct Sx1278Failure {
     uint8_t mask = 0xFF;
 };
 
-// Receive-only FSK driver for the low-band Heltec WiFi LoRa 32 V2 radio.
+// Receive-only FSK driver for the low-band Heltec and LILYGO SX1278 radios.
 class Sx1278Receiver {
 public:
     bool begin();

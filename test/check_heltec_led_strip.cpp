@@ -1,4 +1,4 @@
-// Compile the actual standalone Heltec implementation without HomeSpan headers:
+// Compile the actual standalone implementation without HomeSpan headers:
 // clang++ -std=c++17 -Wall -Wextra -Werror -DFIREFLY_BOARD_HELTEC_V2=1 \
 //   -Itest/heltec_led_stubs -Isrc src/led_strip.cpp test/check_heltec_led_strip.cpp \
 //   -o /tmp/check_heltec_led_strip
@@ -110,7 +110,12 @@ bool ledcWrite(uint8_t pin, uint32_t duty) {
 }
 
 int main() {
-    static_assert(led_strip_enabled && led_drive_pin == 22 && toggle_button_pin == 23);
+    static_assert(FIREFLY_STANDALONE_RECEIVER && led_strip_enabled);
+#if FIREFLY_BOARD_LILYGO_LORA32
+    static_assert(led_drive_pin == 4 && toggle_button_pin == 13);
+#else
+    static_assert(led_drive_pin == 22 && toggle_button_pin == 23);
+#endif
     static_assert(toggle_button_gnd_pin == -1);
     gpio_modes.fill(0xFF);
     gpio_levels.fill(HIGH);
@@ -190,5 +195,5 @@ int main() {
     expectLogicalLevel(100);
     assert(serial_output.find("HOLD") != std::string::npos);
     assert(serial_output.find("HomeKit") == std::string::npos);
-    std::puts("Standalone Heltec strip startup, GPIO/PWM, wired/RF toggles, fades, hold, and filtering passed without HomeSpan.");
+    std::puts("Standalone strip startup, GPIO/PWM, wired/RF toggles, fades, hold, and filtering passed without HomeSpan.");
 }

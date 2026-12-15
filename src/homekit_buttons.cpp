@@ -1,7 +1,7 @@
 #include "homekit_buttons.h"
 #include "pins.h"
 
-#if !FIREFLY_BOARD_HELTEC_V2
+#if !FIREFLY_STANDALONE_RECEIVER
 #include <Arduino.h>
 #include <HomeSpan.h>
 #include <WiFi.h>

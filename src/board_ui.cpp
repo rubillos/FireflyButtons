@@ -8,6 +8,7 @@
 #include <Fonts/Picopixel.h>
 #include <Wire.h>
 #include <string.h>
+#include "battery_display.h"
 #include "packet_display.h"
 
 namespace {
@@ -20,6 +21,8 @@ firefly::PacketDisplayText pending_text;
 firefly::PacketDisplayText rendered_text;
 firefly::PacketDisplayText shown_text;
 firefly::PacketReceptionAge packet_age;
+firefly::BatteryDisplayState rendered_battery;
+firefly::BatteryDisplayState shown_battery;
 bool display_ready = false;
 bool indicator_pwm_ready = false;
 bool indicator_pwm_reported = false;
@@ -216,21 +219,28 @@ void showReceiverOnDisplay(bool ready) {
 
 void pollBoardDisplay() {
 #if FIREFLY_STANDALONE_RECEIVER
-    packet_age.update(millis());
+    const uint32_t now_ms = millis();
+    packet_age.update(now_ms);
     packet_age.format(pending_text.packet_age, sizeof(pending_text.packet_age));
     if (!display_ready) return;
     if (!flushing_display) {
-        if (has_shown_text && memcmp(&pending_text, &shown_text, sizeof(pending_text)) == 0) return;
-        const uint32_t now_ms = millis();
+        const firefly::BatteryDisplayState pending_battery = firefly::batteryDisplayState(
+            boardBatteryStatus(), now_ms, battery_low_percent, battery_blink_interval_ms);
+        if (has_shown_text && memcmp(&pending_text, &shown_text, sizeof(pending_text)) == 0 &&
+            pending_battery == shown_battery) return;
         if (now_ms - last_render_ms < display_update_interval_ms) return;
         last_render_ms = now_ms;
         rendered_text = pending_text;
+        rendered_battery = pending_battery;
         display.clearDisplay();
         drawDisplayHeader();
         for (size_t line_index = 1; line_index < 6; ++line_index) {
-            display.setCursor(0, static_cast<int16_t>(line_index * 10));
+            // The last row ends at y=56, above the bottom-right battery icon.
+            const int16_t row_y = line_index == 5 ? 49 : line_index * 10;
+            display.setCursor(0, row_y);
             display.print(rendered_text.lines[line_index]);
         }
+        firefly::drawBatteryIcon(display.getBuffer(), rendered_battery);
         display_offset = 0;
         flushing_display = true;
     }
@@ -253,6 +263,7 @@ void pollBoardDisplay() {
     display_offset += display_chunk_bytes;
     if (display_offset == oled_width * oled_height / 8) {
         shown_text = rendered_text;
+        shown_battery = rendered_battery;
         has_shown_text = true;
         flushing_display = false;
     }

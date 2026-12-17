@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+#include "battery_logic.h"
+
 #ifndef FIREFLY_BOARD_HELTEC_V2
 #define FIREFLY_BOARD_HELTEC_V2 0
 #endif
@@ -44,6 +46,12 @@ constexpr uint8_t oled_sda_pin = 4;
 constexpr uint8_t oled_scl_pin = 15;
 constexpr int8_t oled_reset_pin = 16;
 constexpr int8_t oled_power_pin = 21;
+// Original Heltec V2: 220k/100k divider. GPIO21 LOW also enables it.
+// V2.1 moved this ADC signal to GPIO37; this target is the user's V2.
+constexpr uint8_t battery_adc_pin = 13;
+constexpr int8_t battery_enable_pin = 21;
+constexpr float battery_voltage_divider_ratio = 3.2f;
+constexpr uint8_t battery_adc_attenuation_db = 6;
 // GPIO32/33 are occupied by the onboard 32.768 kHz crystal.
 constexpr int8_t led_drive_pin = 22;
 constexpr uint8_t toggle_button_pin = 23;
@@ -57,6 +65,11 @@ constexpr uint8_t oled_scl_pin = 22;
 // Do not use the installed Arduino variant's stale OLED_RST=16 definition.
 constexpr int8_t oled_reset_pin = -1;
 constexpr int8_t oled_power_pin = -1;
+// T3 V1.6.1: always-connected 100k/100k battery divider.
+constexpr uint8_t battery_adc_pin = 35;
+constexpr int8_t battery_enable_pin = -1;
+constexpr float battery_voltage_divider_ratio = 2.0f;
+constexpr uint8_t battery_adc_attenuation_db = 11;
 // These header pins also reach SD DAT1/CS: keep the SD slot empty.
 // GPIO16/17 are internal flash signals on the ESP32-PICO-D4 revision.
 constexpr int8_t led_drive_pin = 4;
@@ -64,6 +77,54 @@ constexpr uint8_t toggle_button_pin = 13;
 #endif
 // -1 means the switch connects to a physical GND pin, not a GPIO output.
 constexpr int8_t toggle_button_gnd_pin = -1;
+
+// Local receiver battery, independent of the tentative RF keypad battery data.
+// Tune calibration against a meter on the attached single Li-ion/LiPo cell.
+constexpr float battery_voltage_calibration = 1.0f;
+constexpr int16_t battery_voltage_offset_millivolts = 0;
+constexpr uint32_t battery_sample_interval_ms = 125;
+constexpr uint8_t battery_average_samples = 8;
+constexpr uint16_t battery_min_valid_millivolts = 2000;
+constexpr uint16_t battery_max_valid_millivolts = 4500;
+constexpr firefly::BatteryLevelPoint battery_level_curve[] = {
+    {3300, 0}, {3500, 5}, {3600, 10}, {3700, 20}, {3750, 40},
+    {3800, 50}, {3850, 60}, {3950, 80}, {4100, 95}, {4200, 100},
+};
+constexpr uint8_t battery_low_percent = 10;
+constexpr uint32_t battery_blink_interval_ms = 500;
+// No onboard charger-status input exists. This conservative no-wire estimate
+// can miss slow charging and can mistake sustained load changes for charging.
+constexpr uint32_t battery_charge_trend_window_ms = 30000;
+constexpr uint16_t battery_charge_rise_millivolts = 10;
+constexpr uint16_t battery_charge_fall_millivolts = 20;
+constexpr uint8_t battery_charge_rising_windows = 2;
+constexpr uint32_t battery_charge_expire_ms = 120000;
+
+static_assert(battery_sample_interval_ms > 0 && battery_average_samples > 0,
+              "Invalid battery sampling settings");
+static_assert(battery_adc_attenuation_db == 6 || battery_adc_attenuation_db == 11,
+              "Battery ADC attenuation must be 6 or 11 dB");
+static_assert(battery_voltage_divider_ratio > 0 && battery_voltage_calibration > 0,
+              "Invalid battery voltage calibration");
+static_assert(battery_min_valid_millivolts < battery_max_valid_millivolts,
+              "Invalid battery valid voltage range");
+static_assert(battery_low_percent <= 100 && battery_blink_interval_ms > 0,
+              "Invalid battery warning settings");
+static_assert(battery_charge_trend_window_ms > 0 && battery_charge_rise_millivolts > 0 &&
+              battery_charge_fall_millivolts > 0 &&
+              battery_charge_rising_windows >= 2 &&
+              battery_charge_expire_ms > battery_charge_trend_window_ms,
+              "Invalid battery charging estimate settings");
+constexpr bool validBatteryLevelCurve() {
+    for (size_t point_index = 1;
+         point_index < sizeof(battery_level_curve) / sizeof(battery_level_curve[0]); ++point_index) {
+        if (battery_level_curve[point_index].millivolts <= battery_level_curve[point_index - 1].millivolts ||
+            battery_level_curve[point_index].percent < battery_level_curve[point_index - 1].percent ||
+            battery_level_curve[point_index].percent > 100) return false;
+    }
+    return battery_level_curve[0].percent <= 100;
+}
+static_assert(validBatteryLevelCurve(), "Battery curve must be ordered by voltage and level");
 #else
 constexpr char board_name[] = "TinyS3";
 constexpr char receiver_name[] = "CC1101";
@@ -117,7 +178,8 @@ constexpr uint8_t indicator_white_max = FIREFLY_STANDALONE_RECEIVER ? 0xFF : 0x8
 constexpr uint8_t startup_flash_count = 10;
 constexpr uint32_t startup_flash_ms = 100;
 constexpr uint32_t off_flash_period_ms = 3000;
-constexpr uint32_t off_flash_duration_ms = 30;
+// Disable the normal idle heartbeat on Heltec/LILYGO; keep TinyS3's flash.
+constexpr uint32_t off_flash_duration_ms = FIREFLY_STANDALONE_RECEIVER ? 0 : 30;
 constexpr uint8_t receiver_error_brightness = FIREFLY_STANDALONE_RECEIVER ? 0xFF : 0x08;
 constexpr uint32_t receiver_error_flash_period_ms = 1000;
 constexpr uint32_t receiver_error_flash_duration_ms = 30;

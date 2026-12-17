@@ -82,6 +82,7 @@ The [Heltec low-band V2 schematic](https://resource.heltec.cn/download/WiFi_LoRa
 | Built-in radio SCK / MISO / MOSI | 5 / 19 / 27 |
 | OLED SDA / SCL / reset | 4 / 15 / 16 |
 | Vext power enable, active low | 21 |
+| Battery ADC / divider enable, active low | **13 / 21** |
 | Single-color onboard LED, active high | 25 |
 | External strip MOSFET gate | **22** |
 | Active-low external toggle switch | **23**, other terminal to **GND** |
@@ -109,8 +110,17 @@ Use the **433 MHz SX1278** model. The [manufacturer schematic](https://github.co
 | Single-color onboard LED, active high | 25 |
 | External strip MOSFET gate | **4** |
 | Active-low external toggle switch | **13**, other terminal to **GND** |
+| Battery ADC | **35** |
 
 **Keep the SD-card slot empty:** GPIO4 and GPIO13 also connect to SD DAT1 and CS. The firmware does not initialize SD. Both pins are on the headers and avoid boot straps. GPIO16/17 are internal flash signals on the ESP32-PICO-D4 revision and are not suitable external connections. Do not copy the Heltec strip/switch wiring: its GPIO22/23 are the LILYGO OLED clock and radio reset. The LILYGO OLED has its own reset circuit and is always powered; the stale Arduino variant definition `OLED_RST=16` is deliberately unused. It receives the same controller-memory clear before display initialization, although firmware cannot hold it in reset during power-up.
+
+### Receiver battery indicator
+
+Heltec V2 and LILYGO show their own battery level as a filled battery icon in the OLED's lower-right corner, beneath the packet text. The icon blinks on/off every 500 ms below 10%. This local reading is separate from the tentative keypad voltage in an A5 packet's `Battery:` text. The serial counter summary also reports receiver battery voltage, estimated percentage, and `charging_estimate` every ten seconds.
+
+The original **Heltec V2** uses GPIO13 and a 220 kΩ / 100 kΩ divider (voltage multiplier 3.2), enabled by GPIO21 LOW together with the OLED. Heltec V2.1 moved battery sensing to GPIO37; the configured target follows the user's confirmed V2. LILYGO T3 V1.6.1 uses GPIO35 and a 100 kΩ / 100 kΩ divider (multiplier 2). No extra wiring is needed. Each loop takes at most one calibrated ADC sample when its 125 ms interval is due, with an eight-sample moving average. Voltage scaling, calibration, the single-cell Li-ion/LiPo voltage-to-level curve, and icon timing are configurable in `src/pins.h`. The percentage is an estimate; compare the reported voltage with a meter when calibrating a board.
+
+Neither board connects its charger-status output to the ESP32. At the user's request, a small horizontal lightning bolt beside the icon estimates charging from sustained rising voltage: two consecutive 30-second windows must each rise by at least 10 mV. A fall of at least 20 mV in a window clears the estimate, and it also expires after 120 seconds without a qualifying rise. This can miss slow charging and can mistake load changes for charging, including a voltage step split across averaged windows; the hardware charging LED remains the direct indication. The icon hides for out-of-range ADC readings, but a plausible voltage on an unloaded charger is not reliable battery-presence detection.
 
 ### LED strip and wired toggle button
 
@@ -221,10 +231,10 @@ These are the supplied settings; all timing values are in milliseconds unless st
 | `double_press_ms` | `350` | Double-tap window in extended HomeKit mode |
 | `wifi_retry_min_seconds`, `wifi_retry_max_seconds`, `wifi_retry_steps` | `20`, `60`, `3` | HomeSpan WiFi retry intervals in seconds and number of increasing steps |
 | `wifi_tx_power_quarter_dbm` | `60` (15 dBm) | Maximum WiFi transmit power in quarter-dBm units; 15 dBm restored connection on the user's TinyS3 |
-| `led_brightness` | TinyS3: `0x01`; Heltec/LILYGO: `0xFF` | Button/startup/idle-heartbeat level |
+| `led_brightness` | TinyS3: `0x01`; Heltec/LILYGO: `0xFF` | Button/startup level; TinyS3 idle-heartbeat level |
 | `indicator_white_max` | TinyS3: `0x80` (128); Heltec/LILYGO: `0xFF` (255) | Maximum strip-indicator level |
 | `startup_flash_count`, `startup_flash_ms` | `10`, `100` | Purple startup flash count and duration of each on/off phase |
-| `off_flash_period_ms`, `off_flash_duration_ms` | `3000`, `30` | Idle yellow heartbeat period and on-time |
+| `off_flash_period_ms`, `off_flash_duration_ms` | TinyS3: `3000`, `30`; Heltec/LILYGO: `3000`, `0` | Normal idle heartbeat period and on-time; zero disables it |
 | `receiver_error_brightness` | TinyS3: `0x08`; Heltec/LILYGO: `0xFF` | Receiver-fault heartbeat level |
 | `receiver_error_flash_period_ms`, `receiver_error_flash_duration_ms` | `1000`, `30` | Receiver-fault heartbeat period and on-time |
 | `receiver_retry_ms`, `status_interval_ms` | `3000`, `10000` | Radio initialization retry and serial counter intervals |
@@ -329,7 +339,7 @@ The TinyS3's onboard RGB indications are green for mapped presses (including ena
 
 Counters print every ten seconds. Repeated valid frames increase `valid` even when event logs are suppressed. Persistent invalid packets, recoveries, or missing events warrant checking wiring, power, antenna placement, and radio settings. A reception gap over 500 ms can clear gesture state, losing or repeating an event.
 
-On the Heltec and LILYGO, all RGB colors map to the single-color GPIO25 LED. The strip indication follows the logical fade up to full brightness at 100% strip level (`indicator_white_max = 0xFF`, or 255/255 PWM duty). RF button indications and idle/fault status flashes also use full brightness (`led_brightness` and `receiver_error_brightness` are `0xFF`). Startup flashes, button activity, fading strip brightness, idle heartbeat, and receiver-fault heartbeat retain their timing and priorities. Nonzero values have a minimum PWM level of `monochrome_indicator_min` so dim strip levels remain visible. The indicator and strip use independent Arduino LEDC channels; no HomeSpan code is needed. First verify the OLED, LED, external strip/switch wiring (Heltec GPIO22/23; LILYGO GPIO4/13), and CRC-valid RF reception before relying on replacement hardware.
+On the Heltec and LILYGO, all RGB colors map to the single-color GPIO25 LED. The strip indication follows the logical fade up to full brightness at 100% strip level (`indicator_white_max = 0xFF`, or 255/255 PWM duty). RF button indications and receiver-fault flashes also use full brightness (`led_brightness` and `receiver_error_brightness` are `0xFF`). The normal idle heartbeat is disabled (`off_flash_duration_ms = 0`): with the receiver ready, the indicator stays off when no RF button or strip brightness needs it. Startup flashes, button activity, fading strip brightness, and the receiver-fault heartbeat retain their timing and priorities. The OLED's low-battery blink remains active. Nonzero values have a minimum PWM level of `monochrome_indicator_min` so dim strip levels remain visible. The indicator and strip use independent Arduino LEDC channels; no HomeSpan code is needed. First verify the OLED, LED, external strip/switch wiring (Heltec GPIO22/23; LILYGO GPIO4/13), and CRC-valid RF reception before relying on replacement hardware.
 
 The Heltec's ten startup flashes drive GPIO25 directly at full brightness before PWM attaches. This exercises the LED independently of dimming, using the existing startup timing. Serial `Status LED` lines identify the pin, PWM attachment, and the first nonzero duty/frequency readback. Failed PWM writes fall back to direct on/off GPIO. If only the power LED is visible, watch immediately after reset for these direct startup flashes and capture the `Status LED` log lines; firmware configuration alone cannot confirm that the physical indicator LED is present and working.
 
@@ -388,6 +398,7 @@ The [captured button map](captures/panel1-button-map.json) contains messages and
 | `src/cc1101_receiver.cpp` | TinyS3 external CC1101 configuration and reception |
 | `src/sx1278_receiver.cpp` | Heltec/LILYGO built-in SX1278 FSK configuration and reception |
 | `src/board_ui.cpp`, `src/packet_display.h` | Board indicator, incremental OLED output, and packet text |
+| `src/battery_monitor.cpp`, `src/battery_logic.h`, `src/battery_display.h` | Local battery ADC, level/charging estimates, and OLED icon |
 | `src/main.cpp` | Serial discovery, LED feedback, and main loop |
 
 `panel_button_map.h` calculates mapping counts, button names, and active mapped masks from the configuration. `firefly_packet.h` contains the captured protocol and has no panel-configuration dependency. The former `panel_ids.h` and `homekit_config.h` files have been removed; their definitions now live in `panel_defs.h`.
@@ -412,6 +423,8 @@ clang++ -std=c++17 -Wall -Wextra -Werror -DFIREFLY_BOARD_HELTEC_V2=1 -Itest/helt
 /tmp/check_heltec_led_strip
 clang++ -std=c++17 -Wall -Wextra -Werror -DFIREFLY_BOARD_LILYGO_LORA32=1 -Itest/board_ui_stubs -Isrc src/board_ui.cpp test/check_board_ui.cpp -o /tmp/check_lilygo_board_ui
 /tmp/check_lilygo_board_ui
+clang++ -std=c++17 -Wall -Wextra -Werror -DFIREFLY_BOARD_HELTEC_V2=1 -Itest/battery_stubs -Isrc src/battery_monitor.cpp test/check_battery_monitor.cpp -o /tmp/check_battery_monitor
+/tmp/check_battery_monitor
 ```
 
 The optional-strip check compiles and runs isolated configurations for an enabled/disabled strip with zero/two local RF inputs, including mapped RGB masks, RF repeat suppression, the wired hold source, and shade events.
@@ -420,7 +433,7 @@ The display regression covers nonsequential button masks, all four event fields,
 
 The standalone strip regression compiles the actual controller with Arduino GPIO/PWM stubs and no HomeSpan headers. It exercises boot-held switch handling, debounce, RF repeat suppression, fades, off-press holds, and restoration to full brightness. HomeKit gesture tests cover the portable router, which standalone firmware does not call.
 
-Run the standalone driver, strip-controller, and board-UI commands with either `FIREFLY_BOARD_HELTEC_V2=1` or `FIREFLY_BOARD_LILYGO_LORA32=1`. The board-UI regression checks the actual display/indicator implementation, including absent LILYGO OLED controls, Heltec reset/power sequencing, startup clearing, incremental transfers, and I2C/PWM failures.
+Run the standalone driver, strip-controller, board-UI, and battery-monitor commands with either `FIREFLY_BOARD_HELTEC_V2=1` or `FIREFLY_BOARD_LILYGO_LORA32=1`. The board-UI regression checks the actual display/indicator implementation, including absent LILYGO OLED controls, Heltec reset/power sequencing, startup clearing, incremental transfers, I2C/PWM failures, battery fill/blink/bolt pixels, text separation, and battery-only changes. Battery-monitor tests exercise the actual ADC driver with stubbed hardware, including board-specific scaling/enables, smoothing, bounded sampling, invalid readings, level interpolation, charging trend/expiry, and millis rollover. Compiling that test without a board flag also checks the TinyS3 no-op.
 
 The integrated regression replays 917 captured frames: six local LED toggles from kitchen button 6, no HomeKit shade events from those recordings, and no extra local toggles from other buttons/status packets. Synthetic scenarios exercise the sofa local control and both shade mappings in single-only and extended modes. The one-frame command above is a decoder smoke check; running the gesture test without stdin exercises its built-in scenarios without replaying capture files.
 

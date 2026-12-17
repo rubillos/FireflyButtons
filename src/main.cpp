@@ -3,6 +3,7 @@
 
 #include "radio_receiver.h"
 #include "board_ui.h"
+#include "battery_monitor.h"
 #include "firefly_packet.h"
 #include "panel_button_map.h"
 #include "homekit_buttons.h"
@@ -215,6 +216,7 @@ void setup() {
     Serial.begin(115200);
     initializeLedStripPins();
     beginBoardUi();
+    beginBatteryMonitor();
     flashStartupLed();
     enableBoardIndicatorPwm();
 
@@ -261,6 +263,7 @@ void loop() {
 #if !FIREFLY_STANDALONE_RECEIVER
     pollHomeKit();
 #endif
+    pollBatteryMonitor();
     pollBoardDisplay();
     if (millis() - last_summary_ms >= status_interval_ms) {
         last_summary_ms = millis();
@@ -269,6 +272,16 @@ void loop() {
                       static_cast<unsigned long>(valid_packets),
                       static_cast<unsigned long>(invalid_packets),
                       static_cast<unsigned long>(recoveries));
+#if FIREFLY_STANDALONE_RECEIVER
+        const firefly::BatteryStatus &battery = boardBatteryStatus();
+        if (battery.valid) {
+            Serial.printf("Receiver battery=%.3fV level=%u%% charging_estimate=%s\n",
+                          battery.millivolts / 1000.0, static_cast<unsigned>(battery.percent),
+                          battery.charging ? "yes" : "no");
+        } else {
+            Serial.println("Receiver battery voltage unavailable.");
+        }
+#endif
     }
     delay(1);
 }

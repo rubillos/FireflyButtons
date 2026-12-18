@@ -6,19 +6,22 @@
 
 namespace firefly {
 
-// The last text row ends at y=56, leaving seven pixels for this footer.
+// Packet text ends at y=52; this footer occupies the bottom seven pixels.
 constexpr uint8_t battery_icon_left = 110;
 constexpr uint8_t battery_icon_top = 57;
 constexpr uint8_t battery_icon_fill_width = 12;
+constexpr uint8_t battery_bolt_left = 98;
 
 struct BatteryDisplayState {
     bool visible = false;
     uint8_t fill_columns = 0;
     bool charging = false;
+    // Zero hides the voltage when no valid measurement is available.
+    uint16_t centivolts = 0;
 
     bool operator==(const BatteryDisplayState &other) const {
         return visible == other.visible && fill_columns == other.fill_columns &&
-               charging == other.charging;
+               charging == other.charging && centivolts == other.centivolts;
     }
 };
 
@@ -26,6 +29,8 @@ inline BatteryDisplayState batteryDisplayState(const BatteryStatus &battery, uin
                                                uint8_t low_percent, uint32_t blink_interval_ms) {
     BatteryDisplayState state;
     if (!battery.valid) return state;
+    // Keep the voltage readable during the low-battery icon's dark phase.
+    state.centivolts = (static_cast<uint32_t>(battery.millivolts) + 5) / 10;
     state.visible = battery.percent >= low_percent || blink_interval_ms == 0 ||
                     (now_ms / blink_interval_ms) % 2 == 0;
     if (!state.visible) return state;
@@ -66,7 +71,9 @@ inline void drawBatteryIcon(uint8_t *framebuffer, const BatteryDisplayState &sta
         };
         for (uint8_t row = 0; row < 5; ++row) {
             for (uint8_t column = 0; column < 10; ++column) {
-                if (bolt_rows[row] & (1U << (9 - column))) pixel(98 + column, 58 + row);
+                if (bolt_rows[row] & (1U << (9 - column))) {
+                    pixel(battery_bolt_left + column, 58 + row);
+                }
             }
         }
     }

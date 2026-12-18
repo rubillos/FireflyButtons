@@ -86,14 +86,20 @@ constexpr uint32_t battery_sample_interval_ms = 125;
 constexpr uint8_t battery_average_samples = 8;
 constexpr uint16_t battery_min_valid_millivolts = 2000;
 constexpr uint16_t battery_max_valid_millivolts = 4500;
+// Display 0% at/below 3.2 V, 50% at 3.7 V, and 100% at/above 4.0 V.
 constexpr firefly::BatteryLevelPoint battery_level_curve[] = {
-    {3300, 0}, {3500, 5}, {3600, 10}, {3700, 20}, {3750, 40},
-    {3800, 50}, {3850, 60}, {3950, 80}, {4100, 95}, {4200, 100},
+    {3200, 0}, {3500, 5}, {3600, 10}, {3700, 50},
+    {3850, 60}, {3950, 80}, {4000, 100},
 };
 constexpr uint8_t battery_low_percent = 10;
 constexpr uint32_t battery_blink_interval_ms = 500;
-// No onboard charger-status input exists. This conservative no-wire estimate
-// can miss slow charging and can mistake sustained load changes for charging.
+// No onboard charger-status input exists. This no-wire estimate reacts to
+// rapid voltage steps and sustained rise; load changes can imitate charging.
+constexpr uint32_t battery_charge_fast_window_ms = 2000;
+constexpr uint16_t battery_charge_fast_rise_millivolts = 50;
+constexpr uint16_t battery_charge_fast_fall_millivolts = 50;
+constexpr size_t battery_charge_fast_samples =
+    (battery_charge_fast_window_ms + battery_sample_interval_ms - 1) / battery_sample_interval_ms + 1;
 constexpr uint32_t battery_charge_trend_window_ms = 30000;
 constexpr uint16_t battery_charge_rise_millivolts = 10;
 constexpr uint16_t battery_charge_fall_millivolts = 20;
@@ -110,6 +116,10 @@ static_assert(battery_min_valid_millivolts < battery_max_valid_millivolts,
               "Invalid battery valid voltage range");
 static_assert(battery_low_percent <= 100 && battery_blink_interval_ms > 0,
               "Invalid battery warning settings");
+static_assert(battery_charge_fast_window_ms >= battery_sample_interval_ms &&
+              battery_charge_fast_window_ms < battery_charge_trend_window_ms &&
+              battery_charge_fast_rise_millivolts > 0 && battery_charge_fast_fall_millivolts > 0,
+              "Invalid battery fast charging estimate settings");
 static_assert(battery_charge_trend_window_ms > 0 && battery_charge_rise_millivolts > 0 &&
               battery_charge_fall_millivolts > 0 &&
               battery_charge_rising_windows >= 2 &&

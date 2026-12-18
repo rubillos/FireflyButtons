@@ -39,7 +39,7 @@ private:
 
 // The built-in 6-pixel font fits 21 characters across the 128-pixel OLED.
 struct PacketDisplayText {
-    // Title, blank row, then four rows of packet/receiver details.
+    // Title, reserved blank spacer, then four rows of packet/receiver details.
     char lines[6][22] = {};
     char packet_age[24] = {};
 };

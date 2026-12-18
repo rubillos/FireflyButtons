@@ -15,15 +15,20 @@ uint32_t voltage_sum = 0;
 uint8_t sample_count = 0;
 uint8_t sample_index = 0;
 uint32_t last_sample_ms = 0;
-firefly::BatteryChargeTrend charge_trend(battery_charge_trend_window_ms,
+firefly::BatteryChargeTrend<battery_charge_fast_samples> charge_trend(battery_charge_trend_window_ms,
     battery_charge_rise_millivolts, battery_charge_fall_millivolts,
-    battery_charge_rising_windows, battery_charge_expire_ms);
+    battery_charge_rising_windows, battery_charge_expire_ms, battery_charge_fast_window_ms,
+    battery_charge_fast_rise_millivolts, battery_charge_fast_fall_millivolts);
 
-void invalidateBattery() {
-    battery_status = {};
+void resetVoltageAverage() {
     voltage_sum = 0;
     sample_count = 0;
     sample_index = 0;
+}
+
+void invalidateBattery() {
+    battery_status = {};
+    resetVoltageAverage();
     charge_trend.reset();
 }
 #endif
@@ -49,6 +54,9 @@ void pollBatteryMonitor() {
 #if FIREFLY_STANDALONE_RECEIVER
     const uint32_t now_ms = millis();
     if (now_ms - last_sample_ms < battery_sample_interval_ms) return;
+    // Resume from a fresh measurement after a gap, rather than smoothing old
+    // values into an artificial rapid ramp when sampling starts again.
+    if (now_ms - last_sample_ms > battery_charge_fast_window_ms) resetVoltageAverage();
     last_sample_ms = now_ms;
     // Exactly one calibrated ADC conversion per interval. Never catch up with
     // a blocking burst after a delayed loop or during display transfers.

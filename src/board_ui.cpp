@@ -99,6 +99,29 @@ void drawDisplayHeader() {
     display.print(rendered_text.packet_age);
     display.setFont(nullptr);
 }
+
+void drawDisplayBattery() {
+    if (rendered_battery.centivolts != 0) {
+        char voltage_text[8];
+        snprintf(voltage_text, sizeof(voltage_text), "%u.%02uv",
+                 static_cast<unsigned>(rendered_battery.centivolts / 100),
+                 static_cast<unsigned>(rendered_battery.centivolts % 100));
+        int16_t bounds_x = 0;
+        int16_t bounds_y = 0;
+        uint16_t text_width = 0;
+        uint16_t text_height = 0;
+        display.setFont(&Picopixel);
+        display.getTextBounds(voltage_text, 0, 0, &bounds_x, &bounds_y,
+                              &text_width, &text_height);
+        // Keep a two-pixel gap to the battery, or to the bolt when it is shown.
+        const int16_t right_edge = (rendered_battery.charging
+            ? firefly::battery_bolt_left : firefly::battery_icon_left) - 2;
+        display.setCursor(right_edge - text_width - bounds_x, 58 - bounds_y);
+        display.print(voltage_text);
+        display.setFont(nullptr);
+    }
+    firefly::drawBatteryIcon(display.getBuffer(), rendered_battery);
+}
 }  // namespace
 #endif
 
@@ -234,13 +257,13 @@ void pollBoardDisplay() {
         rendered_battery = pending_battery;
         display.clearDisplay();
         drawDisplayHeader();
-        for (size_t line_index = 1; line_index < 6; ++line_index) {
-            // The last row ends at y=56, above the bottom-right battery icon.
-            const int16_t row_y = line_index == 5 ? 49 : line_index * 10;
+        for (size_t line_index = 2; line_index < 6; ++line_index) {
+            // Halve the blank spacer below the 10-pixel header row to 5 pixels.
+            const int16_t row_y = 15 + (line_index - 2) * 10;
             display.setCursor(0, row_y);
             display.print(rendered_text.lines[line_index]);
         }
-        firefly::drawBatteryIcon(display.getBuffer(), rendered_battery);
+        drawDisplayBattery();
         display_offset = 0;
         flushing_display = true;
     }

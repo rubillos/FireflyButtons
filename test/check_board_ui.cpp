@@ -82,6 +82,7 @@ void assertTextAboveBattery() {
     for (const TextWrite &entry : text_writes) {
         if (entry.text.empty()) continue;
         if (entry.position_y >= 57) {
+            assert(battery_voltage_display_enabled);
             // Receiver voltage uses the compact footer font immediately left
             // of the battery, making room for the bolt only when it is drawn.
             assert(entry.height == 5 && entry.position_y + entry.height <= 64);
@@ -98,6 +99,7 @@ void assertTextAboveBattery() {
 }
 
 void assertVoltageText(const char *expected, uint16_t expected_right_edge = 108) {
+    if (!battery_voltage_display_enabled) expected = "";
     size_t voltage_entries = 0;
     for (const TextWrite &entry : text_writes) {
         if (entry.position_y < 57 || entry.text.empty()) continue;
@@ -438,14 +440,17 @@ int main() {
     assertNoRenderAtTime(4100);  // A change within the same rounded centivolt stays clean.
     assertVoltageText("3.45v", 96);
     simulated_battery_status.millivolts = 3455;
-    renderAtTime(4200);  // Voltage alone refreshes even though the icon fill is unchanged.
+    if (battery_voltage_display_enabled) renderAtTime(4200);
+    else assertNoRenderAtTime(4200);  // Hidden voltage must not dirty an unchanged icon.
     assertBatteryOutlineAndFill(1);
     assertVoltageText("3.46v", 96);
     simulated_battery_status.millivolts = 3844;
-    renderAtTime(4300);
+    if (battery_voltage_display_enabled) renderAtTime(4300);
+    else assertNoRenderAtTime(4300);
     assertVoltageText("3.84v", 96);
     simulated_battery_status.millivolts = 3845;
-    renderAtTime(4400);
+    if (battery_voltage_display_enabled) renderAtTime(4400);
+    else assertNoRenderAtTime(4400);
     assertVoltageText("3.85v", 96);
 
     simulated_battery_status.valid = false;

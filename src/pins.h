@@ -93,6 +93,7 @@ constexpr firefly::BatteryLevelPoint battery_level_curve[] = {
 };
 constexpr uint8_t battery_low_percent = 10;
 constexpr uint32_t battery_blink_interval_ms = 500;
+constexpr bool battery_voltage_display_enabled = false;
 // No onboard charger-status input exists. This no-wire estimate reacts to
 // rapid voltage steps and sustained rise; load changes can imitate charging.
 constexpr uint32_t battery_charge_fast_window_ms = 2000;

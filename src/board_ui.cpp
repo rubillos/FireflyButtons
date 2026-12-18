@@ -101,7 +101,7 @@ void drawDisplayHeader() {
 }
 
 void drawDisplayBattery() {
-    if (rendered_battery.centivolts != 0) {
+    if (battery_voltage_display_enabled && rendered_battery.centivolts != 0) {
         char voltage_text[8];
         snprintf(voltage_text, sizeof(voltage_text), "%u.%02uv",
                  static_cast<unsigned>(rendered_battery.centivolts / 100),
@@ -247,8 +247,9 @@ void pollBoardDisplay() {
     packet_age.format(pending_text.packet_age, sizeof(pending_text.packet_age));
     if (!display_ready) return;
     if (!flushing_display) {
-        const firefly::BatteryDisplayState pending_battery = firefly::batteryDisplayState(
+        firefly::BatteryDisplayState pending_battery = firefly::batteryDisplayState(
             boardBatteryStatus(), now_ms, battery_low_percent, battery_blink_interval_ms);
+        if constexpr (!battery_voltage_display_enabled) pending_battery.centivolts = 0;
         if (has_shown_text && memcmp(&pending_text, &shown_text, sizeof(pending_text)) == 0 &&
             pending_battery == shown_battery) return;
         if (now_ms - last_render_ms < display_update_interval_ms) return;
